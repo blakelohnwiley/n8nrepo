@@ -3,6 +3,22 @@
   "nodes": [
     {
       "parameters": {
+        "content": "## 01 — Idempotent Google Sheets to Slack Task Sync\n- **Trigger:** Polls `Tasks` sheet every 5 minutes (`America/Denver`).\n- **Filter & SHA-256 Dedupe:** Keeps `status == Ready` & `slack_notified != true`, then hashes `task_id|title|owner|priority|status` to prevent duplicate alerts.\n- **Priority Routing:** `High`/`Urgent`/`P0` -> `#ops-urgent`; standard -> `#task-board-sync`.\n- **Idempotent Write-Back:** Updates `slack_notified = true` and `sync_fingerprint` on the matched `task_id` row.",
+        "height": 210,
+        "width": 520,
+        "color": 4
+      },
+      "id": "b1f2c3d4-0000-4000-8000-000000000000",
+      "name": "Architecture Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        60
+      ]
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {
@@ -43,13 +59,7 @@
       "position": [
         440,
         320
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "google-sheets-oauth",
-          "name": "Google Sheets OAuth2"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -156,13 +166,7 @@
       "position": [
         1340,
         200
-      ],
-      "credentials": {
-        "slackApi": {
-          "id": "slack-bot-token",
-          "name": "Slack Bot Token"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -182,13 +186,7 @@
       "position": [
         1340,
         440
-      ],
-      "credentials": {
-        "slackApi": {
-          "id": "slack-bot-token",
-          "name": "Slack Bot Token"
-        }
-      }
+      ]
     },
     {
       "parameters": {
@@ -224,13 +222,7 @@
       "position": [
         1580,
         320
-      ],
-      "credentials": {
-        "googleSheetsOAuth2Api": {
-          "id": "google-sheets-oauth",
-          "name": "Google Sheets OAuth2"
-        }
-      }
+      ]
     }
   ],
   "connections": {
@@ -323,12 +315,5 @@
     "executionOrder": "v1"
   },
   "staticData": null,
-  "tags": [
-    {
-      "name": "interview-demo"
-    },
-    {
-      "name": "sheets-slack-sync"
-    }
-  ]
+  "tags": []
 }

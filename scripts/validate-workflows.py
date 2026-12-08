@@ -13,8 +13,8 @@ REQUIRED_NODE_KEYS = {"id", "name", "type", "typeVersion", "position", "paramete
 
 def main() -> int:
     files = sorted(WORKFLOWS_DIR.glob("*.json"))
-    if len(files) < 3:
-        print(f"FAIL: expected at least 3 workflow JSON files, found {len(files)}", file=sys.stderr)
+    if len(files) < 5:
+        print(f"FAIL: expected at least 5 workflow JSON files, found {len(files)}", file=sys.stderr)
         return 1
 
     for wf_path in files:
@@ -44,15 +44,16 @@ def main() -> int:
             if src_name not in node_names:
                 print(f"FAIL: {wf_path.name} connection source '{src_name}' not in nodes", file=sys.stderr)
                 return 1
-            for branch in conn_map.get("main", []):
-                for edge in branch:
-                    target = edge.get("node")
-                    if target not in node_names:
-                        print(
-                            f"FAIL: {wf_path.name} connection target '{target}' not in nodes",
-                            file=sys.stderr,
-                        )
-                        return 1
+            for conn_type, branches in conn_map.items():
+                for branch in branches:
+                    for edge in branch:
+                        target = edge.get("node")
+                        if target not in node_names:
+                            print(
+                                f"FAIL: {wf_path.name} ({conn_type}) connection target '{target}' not in nodes",
+                                file=sys.stderr,
+                            )
+                            return 1
 
         print(f"PASS: {wf_path.name} ({len(nodes)} nodes, all connections valid)")
 

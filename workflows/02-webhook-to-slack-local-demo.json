@@ -3,6 +3,22 @@
   "nodes": [
     {
       "parameters": {
+        "content": "## 02 — Live Webhook Sheet-to-Slack Sync Simulator\n- **Webhook Endpoint:** `POST https://applyready.app.n8n.cloud/webhook/sheet-row-sync`\n- **Filter & SHA-256 Dedupe:** Drops rows where `status != Ready` or `slack_notified == true`, then hashes `task_id|title|owner|priority` (12-char SHA-256) so duplicate rows in a batch never double-fire.\n- **Priority Branching & Merge:** Routes `High`/`Urgent`/`P0` items to `#ops-urgent` (True branch) and standard rows to `#task-board-sync` (False branch), merges both streams, and returns all synced rows.",
+        "height": 200,
+        "width": 560,
+        "color": 4
+      },
+      "id": "c2f3d4e5-0000-4000-8000-000000000000",
+      "name": "Webhook Simulator Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        50
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "sheet-row-sync",
         "responseMode": "responseNode",
@@ -126,6 +142,20 @@
     },
     {
       "parameters": {
+        "mode": "append",
+        "options": {}
+      },
+      "id": "c2f3d4e5-0007-4000-8000-000000000007",
+      "name": "Merge Urgent & Standard Branches",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1180,
+        300
+      ]
+    },
+    {
+      "parameters": {
         "respondWith": "allIncomingItems",
         "options": {}
       },
@@ -134,7 +164,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1200,
+        1420,
         300
       ]
     }
@@ -184,7 +214,7 @@
       "main": [
         [
           {
-            "node": "Respond with Synced Rows",
+            "node": "Merge Urgent & Standard Branches",
             "type": "main",
             "index": 0
           }
@@ -192,6 +222,17 @@
       ]
     },
     "Format Standard Sync": {
+      "main": [
+        [
+          {
+            "node": "Merge Urgent & Standard Branches",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Urgent & Standard Branches": {
       "main": [
         [
           {
@@ -207,12 +248,5 @@
     "executionOrder": "v1"
   },
   "staticData": null,
-  "tags": [
-    {
-      "name": "local-testable"
-    },
-    {
-      "name": "sheets-slack-sync"
-    }
-  ]
+  "tags": []
 }

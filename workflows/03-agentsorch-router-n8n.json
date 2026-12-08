@@ -3,6 +3,22 @@
   "nodes": [
     {
       "parameters": {
+        "content": "## 03 — Deterministic AgentsOrch Mailbox Router & Policy Gate\n- **Webhook Endpoint:** `POST https://applyready.app.n8n.cloud/webhook/agentsorch-dispatch`\n- **SHA-256 & Allowlist Enforcement:** Hashes `run_id|scope|target_agent|brief` and enforces the AgentsOrch allowlist (`Docs Auditor`, `Projects Manager`, `Citation Verifier`, `Presentation Designer`, `Pitch Deck Coach`, `Tech Demos`).\n- **3-Way Switch Routing:**\n  1. `Allowed Specialist` -> Dispatches brief automatically\n  2. `Privacy Gate` (`Redaction Sentinel`) -> Enforces privacy scan before Stage 12\n  3. `Hold for Blake 1:1 Gate` -> Blocks `Branch Push Captain`, `Tech Lead`, and `Thoth` from mailbox automation.",
+        "height": 230,
+        "width": 620,
+        "color": 5
+      },
+      "id": "d3e4f5a6-0000-4000-8000-000000000000",
+      "name": "AgentsOrch Policy Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        40
+      ]
+    },
+    {
+      "parameters": {
         "httpMethod": "POST",
         "path": "agentsorch-dispatch",
         "responseMode": "responseNode",
@@ -285,12 +301,5 @@
     "executionOrder": "v1"
   },
   "staticData": null,
-  "tags": [
-    {
-      "name": "agentsorch"
-    },
-    {
-      "name": "fde-architecture"
-    }
-  ]
+  "tags": []
 }

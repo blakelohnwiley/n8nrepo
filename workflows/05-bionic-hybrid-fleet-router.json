@@ -1,0 +1,287 @@
+{
+  "name": "05 - Bionic Hybrid Fleet Model Router (Local LM Studio vs Cloud Frontier)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 05 — Bionic Hybrid Fleet Model Router (`bionic-cursor-fleet`)\nRoutes agent workloads across Blake's dual-machine setup:\n- **Local Tier (Windows GPU via LM Link `http://127.0.0.1:1234/v1`):**\n  - `google/gemma-4-e4b` -> Cheap syntax/lint/schema checks\n  - `google/gemma-4-12b` -> Light documentation & prose drafting\n  - `qwen/qwen3-coder-30b` -> Local code generation & refactoring\n  - `qwen/qwen3.8-27b` -> Second-opinion code & architecture review\n- **Cloud Frontier Escalation (Cursor / Composer / Grok):**\n  - Triggered automatically for `deploy/PR/CI`, `multi-service design`, `cloud MCP`, or when `local_failures >= 2`.",
+        "height": 230,
+        "width": 640,
+        "color": 6
+      },
+      "id": "f5a6b7c8-0000-4000-8000-000000000000",
+      "name": "Bionic Fleet Routing Rules",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bionic-fleet-route",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f5a6b7c8-0001-4000-8000-000000000001",
+      "name": "Webhook: Incoming Fleet Task",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        340
+      ],
+      "webhookId": "bionic-fleet-route-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst taskType = String(body.task_type || 'review').toLowerCase();\nconst prompt = String(body.prompt || 'Review PR diff for edge cases').trim();\nconst localFailures = Number(body.local_failures || 0);\nconst requiresCloudMcp = Boolean(body.requires_cloud_mcp || false);\n\nlet tier = 'local_review';\nlet model = 'qwen/qwen3.8-27b';\nlet endpoint = 'http://127.0.0.1:1234/v1/chat/completions';\nlet reason = 'Second-opinion technical review routed to Windows LM Studio via LM Link.';\n\nif (localFailures >= 2 || requiresCloudMcp || ['deploy', 'pr', 'ci', 'multi-service', 'architecture'].includes(taskType)) {\n  tier = 'cloud_frontier';\n  model = 'cursor-grok-4.6-high';\n  endpoint = 'https://cursor.com/api/cloud-agent';\n  reason = localFailures >= 2\n    ? `Escalated to Cloud Coordinator after ${localFailures} local failures.`\n    : `Task type '${taskType}' requires cloud MCP / PR / multi-service coordination.`;\n} else if (['check', 'lint', 'schema', 'cheap'].includes(taskType)) {\n  tier = 'local_fast_check';\n  model = 'google/gemma-4-e4b';\n  reason = 'Fast cheap check routed to local gemma-4-e4b.';\n} else if (['writing', 'docs', 'prose'].includes(taskType)) {\n  tier = 'local_writing';\n  model = 'google/gemma-4-12b';\n  reason = 'Light prose/docs drafting routed to local gemma-4-12b.';\n} else if (['code', 'implement', 'refactor'].includes(taskType)) {\n  tier = 'local_code';\n  model = 'qwen/qwen3-coder-30b';\n  reason = 'Code implementation routed to local qwen3-coder-30b.';\n}\n\nreturn [{\n  json: {\n    task_type: taskType,\n    selected_tier: tier,\n    selected_model: model,\n    inference_endpoint: endpoint,\n    cli_command: tier === 'cloud_frontier'\n      ? 'Escalated to Mac Cursor Coordinator'\n      : `~/.lmstudio/bin/ask-lmstudio.sh -m ${model} -p \"/no_think\\\\n${prompt.slice(0, 80)}\"`,\n    routing_reason: reason,\n    local_failures: localFailures,\n    routed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "f5a6b7c8-0002-4000-8000-000000000002",
+      "name": "Classify Task & Pick Model Tier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.selected_tier }}",
+                    "rightValue": "cloud_frontier",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Cloud Frontier Escalation"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.selected_tier }}",
+                    "rightValue": "local_code",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Local Code (qwen3-coder-30b)"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "f5a6b7c8-0003-4000-8000-000000000003",
+      "name": "Switch: Cloud vs Local LM Link",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "exec-plane-cloud",
+              "name": "execution_plane",
+              "value": "mac_cursor_cloud_coordinator",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "f5a6b7c8-0004-4000-8000-000000000004",
+      "name": "Dispatch to Cloud Coordinator",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1000,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "exec-plane-code",
+              "name": "execution_plane",
+              "value": "windows_lmstudio_qwen3_coder_30b",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "f5a6b7c8-0005-4000-8000-000000000005",
+      "name": "Dispatch to Local Qwen3-Coder-30B",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1000,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "exec-plane-review",
+              "name": "execution_plane",
+              "value": "windows_lmstudio_review_or_fast_tier",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "f5a6b7c8-0006-4000-8000-000000000006",
+      "name": "Dispatch to Local Review / Gemma Tier",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1000,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "f5a6b7c8-0007-4000-8000-000000000007",
+      "name": "Respond with Fleet Route",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1280,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: Incoming Fleet Task": {
+      "main": [
+        [
+          {
+            "node": "Classify Task & Pick Model Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Task & Pick Model Tier": {
+      "main": [
+        [
+          {
+            "node": "Switch: Cloud vs Local LM Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Cloud vs Local LM Link": {
+      "main": [
+        [
+          {
+            "node": "Dispatch to Cloud Coordinator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dispatch to Local Qwen3-Coder-30B",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dispatch to Local Review / Gemma Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch to Cloud Coordinator": {
+      "main": [
+        [
+          {
+            "node": "Respond with Fleet Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch to Local Qwen3-Coder-30B": {
+      "main": [
+        [
+          {
+            "node": "Respond with Fleet Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch to Local Review / Gemma Tier": {
+      "main": [
+        [
+          {
+            "node": "Respond with Fleet Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}
