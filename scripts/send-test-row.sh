@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# Send sample Google Sheet task rows and an AgentsOrch brief to local n8n webhooks (or dry-run locally).
+# Send sample Google Sheet task rows or an AgentsOrch brief to https://applyready.app.n8n.cloud (or --dry-run).
 set -euo pipefail
 
-N8N_BASE_URL="${N8N_BASE_URL:-http://localhost:5678}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/../.env" ]]; then
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/../.env"
+fi
+
+N8N_BASE_URL="${N8N_BASE_URL:-https://applyready.app.n8n.cloud}"
 MODE="${1:-webhook-test}"
 
 SHEET_PAYLOAD='{
@@ -42,6 +48,14 @@ SHEET_PAYLOAD='{
   ]
 }'
 
+AGENTSORCH_PAYLOAD='{
+  "workflow_id": "wf-argos-v2-20261207-01",
+  "run_id": "run-dv627-20261207T2153-qa",
+  "scope": "argos-v2",
+  "target_agent": "Docs Auditor",
+  "brief": "Diff help-center data-vault-set-site-standards.md against commit b7d8b328 and return findings."
+}'
+
 if [[ "$MODE" == "--dry-run" ]]; then
   echo "=== Local Dry-Run Simulation of Workflow 02 (Filter, Dedupe & Priority Route) ==="
   node -e '
@@ -72,7 +86,23 @@ if [[ "$MODE" == "--dry-run" ]]; then
   exit 0
 fi
 
-echo "POSTing sample Google Sheet rows to ${N8N_BASE_URL}/webhook-test/sheet-row-sync ..."
-curl -sS -X POST "${N8N_BASE_URL}/webhook-test/sheet-row-sync" \
+if [[ "$MODE" == "--agentsorch" ]]; then
+  WEBHOOK_PREFIX="${2:-webhook-test}"
+  TARGET_URL="${N8N_BASE_URL%/}/${WEBHOOK_PREFIX}/agentsorch-dispatch"
+  echo "POSTing AgentsOrch task brief to ${TARGET_URL} ..."
+  curl -sS -X POST "$TARGET_URL" \
+    -H "Content-Type: application/json" \
+    -d "$AGENTSORCH_PAYLOAD" | jq .
+  exit 0
+fi
+
+WEBHOOK_PREFIX="webhook-test"
+if [[ "$MODE" == "--prod" ]]; then
+  WEBHOOK_PREFIX="webhook"
+fi
+
+TARGET_URL="${N8N_BASE_URL%/}/${WEBHOOK_PREFIX}/sheet-row-sync"
+echo "POSTing sample Google Sheet rows to ${TARGET_URL} ..."
+curl -sS -X POST "$TARGET_URL" \
   -H "Content-Type: application/json" \
   -d "$SHEET_PAYLOAD" | jq .
