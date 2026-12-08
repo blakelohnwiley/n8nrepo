@@ -1,0 +1,218 @@
+{
+  "name": "02 - Local Zero-Auth Sheet-to-Slack Sync Simulator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sheet-row-sync",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c2f3d4e5-0001-4000-8000-000000000001",
+      "name": "Webhook: Incoming Sheet Rows",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "webhookId": "sheet-row-sync-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst raw = $input.first().json;\nconst rows = Array.isArray(raw.body?.rows)\n  ? raw.body.rows\n  : Array.isArray(raw.rows)\n    ? raw.rows\n    : [raw.body || raw];\n\nconst seen = new Set();\nconst results = [];\n\nfor (const row of rows) {\n  const status = String(row.status || 'Ready').trim();\n  const alreadyNotified = String(row.slack_notified || 'false').toLowerCase() === 'true';\n  if (status.toLowerCase() !== 'ready' || alreadyNotified) {\n    continue;\n  }\n\n  const taskId = String(row.task_id || 'TASK-001').trim();\n  const title = String(row.title || 'Untitled Task').trim();\n  const owner = String(row.owner || 'Claude Code').trim();\n  const priority = String(row.priority || 'Normal').trim();\n\n  const fingerprint = crypto\n    .createHash('sha256')\n    .update(`${taskId}|${title}|${owner}|${priority}`)\n    .digest('hex')\n    .slice(0, 12);\n\n  if (seen.has(fingerprint)) continue;\n  seen.add(fingerprint);\n\n  const isUrgent = ['high', 'urgent', 'critical', 'p0', 'p1'].includes(priority.toLowerCase());\n\n  results.push({\n    json: {\n      task_id: taskId,\n      title,\n      owner,\n      priority,\n      status,\n      is_urgent: isUrgent,\n      target_channel: isUrgent ? '#ops-urgent' : '#task-board-sync',\n      sync_fingerprint: fingerprint,\n      slack_notified: true,\n      synced_at: new Date().toISOString(),\n      slack_blocks_summary: `[${priority.toUpperCase()}] ${taskId}: ${title} -> ${owner} (sha:${fingerprint})`\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "c2f3d4e5-0002-4000-8000-000000000002",
+      "name": "Filter, Dedupe & Format",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "urgent-branch-check",
+              "leftValue": "={{ $json.is_urgent }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c2f3d4e5-0003-4000-8000-000000000003",
+      "name": "Route by Priority",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "route-tag-urgent",
+              "name": "delivery_route",
+              "value": "urgent_escalation_path",
+              "type": "string"
+            },
+            {
+              "id": "slack-msg-urgent",
+              "name": "formatted_message",
+              "value": "={{ 'URGENT ESCALATION (' + $json.target_channel + '): ' + $json.slack_blocks_summary }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "c2f3d4e5-0004-4000-8000-000000000004",
+      "name": "Format Urgent Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        940,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "route-tag-normal",
+              "name": "delivery_route",
+              "value": "standard_board_sync",
+              "type": "string"
+            },
+            {
+              "id": "slack-msg-normal",
+              "name": "formatted_message",
+              "value": "={{ 'BOARD SYNC (' + $json.target_channel + '): ' + $json.slack_blocks_summary }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "c2f3d4e5-0005-4000-8000-000000000005",
+      "name": "Format Standard Sync",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        940,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "c2f3d4e5-0006-4000-8000-000000000006",
+      "name": "Respond with Synced Rows",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: Incoming Sheet Rows": {
+      "main": [
+        [
+          {
+            "node": "Filter, Dedupe & Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter, Dedupe & Format": {
+      "main": [
+        [
+          {
+            "node": "Route by Priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Priority": {
+      "main": [
+        [
+          {
+            "node": "Format Urgent Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Standard Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Urgent Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond with Synced Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Standard Sync": {
+      "main": [
+        [
+          {
+            "node": "Respond with Synced Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "local-testable"
+    },
+    {
+      "name": "sheets-slack-sync"
+    }
+  ]
+}
