@@ -22,6 +22,21 @@ All 5 workflows and AI agent orchestrators are live in your [applyready.app.n8n.
 
 ---
 
+## Screenshots & Walkthrough (`screenshots/`)
+
+Captured from the live `applyready.app.n8n.cloud` workspace (viewport 1600x1000). Index: [`screenshots/README.md`](screenshots/README.md).
+
+| Artifact | Preview |
+|---|---|
+| Home overview (5 workflows) | [`screenshots/00-home-overview.png`](screenshots/00-home-overview.png) |
+| Workflow 01 canvas | [`screenshots/01-google-sheets-to-slack.png`](screenshots/01-google-sheets-to-slack.png) |
+| Workflow 02 canvas | [`screenshots/02-sheet-to-slack-webhook.png`](screenshots/02-sheet-to-slack-webhook.png) |
+| Workflow 03 canvas | [`screenshots/03-agentsorch-router.png`](screenshots/03-agentsorch-router.png) |
+| Workflow 04 AI Agent canvas | [`screenshots/04-agentsorch-ai-coordinator.png`](screenshots/04-agentsorch-ai-coordinator.png) |
+| Workflow 05 Bionic Fleet canvas | [`screenshots/05-bionic-fleet-router.png`](screenshots/05-bionic-fleet-router.png) |
+| Executions list (8 successes) | [`screenshots/06-executions-list.png`](screenshots/06-executions-list.png) |
+| Video walkthrough | [`screenshots/walkthrough-home-workflows-executions.mp4`](screenshots/walkthrough-home-workflows-executions.mp4) |
+
 ## Quick Commands
 
 | Goal | Command |
