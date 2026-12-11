@@ -1,0 +1,14 @@
+{
+  "name": "fde-app-local",
+  "owner": {
+    "name": "Digital Operations Institute (Local Edition)"
+  },
+  "plugins": [
+    {
+      "name": "fde-app",
+      "source": "./",
+      "description": "Local FDE App: Forward Deployed Engineer MCP Server, 18 Skills, 29 Specialist Agents, Hooks, and Local Navigator UI.",
+      "version": "4.9.7"
+    }
+  ]
+}

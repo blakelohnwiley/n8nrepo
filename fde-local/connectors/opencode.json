@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "fde-app": {
+      "type": "local",
+      "command": ["node", "/agent/repos/n8nrepo/fde-local/mcp-server/server.mjs"],
+      "enabled": true,
+      "environment": {
+        "FDE_DATA_DIR": "/agent/repos/n8nrepo/fde-local/libraries"
+      }
+    }
+  }
+}

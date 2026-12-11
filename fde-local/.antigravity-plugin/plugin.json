@@ -1,0 +1,10 @@
+{
+  "name": "fde-app",
+  "version": "4.9.7",
+  "description": "Local Standalone FDE App (Forward Deployed Engineer): local MCP server, skills, agents, hooks, and Navigator UI.",
+  "author": {
+    "name": "Digital Operations Institute (Local Edition)"
+  },
+  "skills": "../skills/",
+  "mcpServers": "../mcp_config.json"
+}

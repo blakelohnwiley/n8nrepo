@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "fde-app": {
+      "command": "node",
+      "args": ["/agent/repos/n8nrepo/fde-local/mcp-server/server.mjs"],
+      "env": {
+        "FDE_DATA_DIR": "/agent/repos/n8nrepo/fde-local/libraries"
+      }
+    },
+    "rea": {
+      "command": "/home/ubuntu/.local/bin/rea",
+      "args": ["mcp"]
+    }
+  }
+}
