@@ -2,6 +2,8 @@ ai_ops:
   type: repository
 repository:
   id: repo:<uuid>
+  owner: <workspace-owner>
   role: client-current | generalized-reference
-  ai_ops_version: 4.0.1
+  ai_ops_version: 4.9.7
 related_repositories: []
+

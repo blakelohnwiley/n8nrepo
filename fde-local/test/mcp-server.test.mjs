@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { FdeMcpServer, startHttpServer } from '../mcp-server/server.mjs';
+import { FdeMcpServer, MCP_TOOLS, startHttpServer } from '../mcp-server/server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -791,7 +791,7 @@ test('read_document can read earlier versions of a removed document while unvers
   }
 });
 
-test('purge_document scrubs version snapshots so historical reads fail and does not rewrite Git history', () => {
+test('purge_document scrubs version snapshots, rewrites Git history across all commits, and warns about force-push', () => {
   const { tmpDir, mcp } = createSeededCompany();
   const companyDir = path.join(tmpDir, 'northstar');
   try {
@@ -810,22 +810,53 @@ test('purge_document scrubs version snapshots so historical reads fail and does 
     const purgeRes = mcp.callTool('purge_document', {
       company_id: 'northstar',
       path: 'roles/dispatcher.md',
-      reason: 'Remove confidential role note from snapshots',
+      reason: 'Remove confidential role note from snapshots and commits',
     });
 
     assert.equal(purgeRes.ok, true);
     assert.equal(purgeRes.purged_path, 'roles/dispatcher.md');
     assert.equal(purgeRes.existed_in_working_tree, true);
     assert.equal(purgeRes.snapshots_scrubbed, 2);
-    assert.equal(purgeRes.git_history_rewritten, false);
+    assert.equal(purgeRes.git_history_rewritten, true);
+    assert.equal(purgeRes.force_push_required, true);
+    assert.ok(purgeRes.rewritten_commits >= 2);
+    assert.match(purgeRes.warning, /Commit hashes have changed/i);
+    assert.match(purgeRes.warning, /force-push/i);
 
-    // Git history is not rewritten — all prior commit SHAs remain identical
+    // Git history was rewritten — commit hashes have changed
     const commitsAfter = execFileSync('git', ['log', '--format=%H'], { cwd: companyDir, encoding: 'utf8' })
       .trim()
       .split('\n');
-    assert.deepEqual(commitsAfter, commitsBefore);
+    assert.notDeepEqual(commitsAfter, commitsBefore);
 
-    // Both unversioned and versioned reads fail after purge
+    // The purged path and its text no longer exist in any commit in Git history
+    const pathLog = execFileSync('git', ['log', '--all', '--oneline', '--', 'roles/dispatcher.md'], {
+      cwd: companyDir,
+      encoding: 'utf8',
+    }).trim();
+    assert.equal(pathLog, '');
+
+    const textSearchV1 = execFileSync(
+      'git',
+      ['log', '--all', '-S', 'Handles daily route assignments and carrier check-ins.', '--oneline'],
+      { cwd: companyDir, encoding: 'utf8' },
+    ).trim();
+    assert.equal(textSearchV1, '');
+
+    const textSearchV2 = execFileSync('git', ['log', '--all', '-S', 'Updated sensitive notes in v2.', '--oneline'], {
+      cwd: companyDir,
+      encoding: 'utf8',
+    }).trim();
+    assert.equal(textSearchV2, '');
+
+    // Non-purged documents remain intact in working tree and Git history
+    const tmsDoc = mcp.callTool('read_document', {
+      company_id: 'northstar',
+      path: 'tools/tms.md',
+    });
+    assert.match(tmsDoc.content, /# Carrier TMS/);
+
+    // Both unversioned and versioned reads of the purged document fail
     assert.throws(() => {
       mcp.callTool('read_document', {
         company_id: 'northstar',
@@ -842,6 +873,99 @@ test('purge_document scrubs version snapshots so historical reads fail and does 
     }, /has been purged/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('purge_document enforces workspace owner check from .ai-ops/repository.yaml or company metadata and backfills default owner', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  const companyDir = path.join(tmpDir, 'northstar');
+  try {
+    // 1. Default owner ("local-owner") is recorded in .ai-ops/repository.yaml and company.json
+    const repoYamlPath = path.join(companyDir, '.ai-ops', 'repository.yaml');
+    const metaPath = path.join(companyDir, '.ai-ops', 'company.json');
+    assert.match(fs.readFileSync(repoYamlPath, 'utf8'), /^\s*owner:\s*local-owner\s*$/m);
+    assert.equal(JSON.parse(fs.readFileSync(metaPath, 'utf8')).owner, 'local-owner');
+
+    // 2. Legacy library without an owner field gets the default owner backfilled and keeps working
+    const strippedYaml = fs.readFileSync(repoYamlPath, 'utf8').replace(/^\s*owner:.*\n/m, '');
+    fs.writeFileSync(repoYamlPath, strippedYaml, 'utf8');
+    const strippedMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    delete strippedMeta.owner;
+    fs.writeFileSync(metaPath, JSON.stringify(strippedMeta, null, 2) + '\n', 'utf8');
+
+    // Non-owner caller is refused against backfilled default owner
+    const deniedDefault = mcp.callTool('purge_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      caller: 'unauthorized-user',
+    });
+    assert.equal(deniedDefault.ok, false);
+    assert.equal(deniedDefault.refused, true);
+    assert.equal(deniedDefault.owner, 'local-owner');
+    assert.equal(deniedDefault.findings.blocking[0].code, 'purge_owner_required');
+
+    // Verify default owner was backfilled into .ai-ops/repository.yaml and company.json
+    assert.match(fs.readFileSync(repoYamlPath, 'utf8'), /^\s*owner:\s*local-owner\s*$/m);
+    assert.equal(JSON.parse(fs.readFileSync(metaPath, 'utf8')).owner, 'local-owner');
+
+    // 3. Explicit custom workspace owner in .ai-ops/repository.yaml refuses default/other callers and allows matching owner
+    const customYaml = fs.readFileSync(repoYamlPath, 'utf8').replace(/owner:\s*local-owner/, 'owner: alice-admin');
+    fs.writeFileSync(repoYamlPath, customYaml, 'utf8');
+
+    const deniedUnsetCaller = mcp.callTool('purge_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+    });
+    assert.equal(deniedUnsetCaller.ok, false);
+    assert.equal(deniedUnsetCaller.refused, true);
+    assert.equal(deniedUnsetCaller.owner, 'alice-admin');
+    assert.equal(deniedUnsetCaller.findings.blocking[0].code, 'purge_owner_required');
+
+    // Document is still intact after refused purge attempts
+    const stillExists = mcp.callTool('read_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+    });
+    assert.equal(stillExists.version, 'v1');
+
+    // Matching workspace owner succeeds
+    const allowedOwner = mcp.callTool('purge_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      caller: 'alice-admin',
+      reason: 'Owner-authorized purge',
+    });
+    assert.equal(allowedOwner.ok, true);
+    assert.equal(allowedOwner.owner, 'alice-admin');
+    assert.equal(allowedOwner.caller, 'alice-admin');
+    assert.equal(allowedOwner.git_history_rewritten, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('README.md and fde-local/README.md tool counts and tables match MCP_TOOLS in server.mjs', () => {
+  const repoRoot = path.resolve(__dirname, '../..');
+  const rootReadme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+  const localReadme = fs.readFileSync(path.join(repoRoot, 'fde-local', 'README.md'), 'utf8');
+  const expectedCount = MCP_TOOLS.length;
+
+  assert.equal(expectedCount, 22);
+
+  for (const [label, content] of [
+    ['README.md', rootReadme],
+    ['fde-local/README.md', localReadme],
+  ]) {
+    const headingMatch = content.match(/^## 3\. All (\d+) Local `fde-app` MCP Tools$/m);
+    assert.ok(headingMatch, `${label} is missing the "All N Local fde-app MCP Tools" heading`);
+    assert.equal(Number(headingMatch[1]), expectedCount, `${label} heading count does not match MCP_TOOLS.length`);
+
+    const tableToolMatches = [...content.matchAll(/^\|\s*(\d+)\s*\|\s*`([^`]+)`\s*\|/gm)];
+    assert.equal(tableToolMatches.length, expectedCount, `${label} table row count does not match MCP_TOOLS.length`);
+
+    const tableNames = tableToolMatches.map((m) => m[2]);
+    const registeredNames = MCP_TOOLS.map((t) => t.name);
+    assert.deepEqual(tableNames, registeredNames, `${label} tool names do not match MCP_TOOLS order`);
   }
 });
 

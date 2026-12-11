@@ -94,7 +94,7 @@ fde-local/
 | 10 | `save_documents` | Atomic batch save & lifecycle `moves` with `base_version` concurrency check, automatic cross-library link rewriting, deterministic template/YAML/citation/quote validation, version snapshot, and Git commit. |
 | 11 | `patch_document` | Applies targeted single or multi-string replacements to a document with `base_version` concurrency, ambiguity checks, full validation, version snapshot, and Git commit. |
 | 12 | `remove_documents` | Removes documents from the active working tree while preserving earlier version snapshots (readable via `read_document(version)`) and reporting newly broken incoming links. |
-| 13 | `purge_document` | Scrubs a document from the active working tree and all `.ai-ops/versions` snapshots so historical versions cannot be read via `read_document`, without rewriting Git commit history. |
+| 13 | `purge_document` | Owner-only: scrubs a document from the active working tree, all `.ai-ops/versions` snapshots, and all Git commits (rewrites Git history, changes commit hashes, and warns that a force-push is needed). |
 | 14 | `list_versions` | Lists immutable batch history (`batch-0001`, ...) for a company library or file. |
 | 15 | `start_document_uploads` | Ingests up to 50 local files (transcripts, SOPs, exports) into the library and marks them as waiting for Evidence Intake. |
 | 16 | `list_follow_ups` | Lists follow-ups (`proof-check`, `baseline-refresh`, `eval-plan-revisit`, `rollout-step`, `follow-up-interview`), flagging overdue/due-soon items. |

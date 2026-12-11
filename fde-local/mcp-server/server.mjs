@@ -41,6 +41,10 @@ export const MCP_TOOLS = [
       properties: {
         name: { type: 'string', description: 'Display name of the company.' },
         company_id: { type: 'string', description: 'Optional slug ID for the company library.' },
+        owner: {
+          type: 'string',
+          description: 'Workspace owner recorded in .ai-ops/repository.yaml and company metadata (defaults to "local-owner").',
+        },
         ownership: {
           type: 'string',
           enum: ['own-company', 'client-company'],
@@ -300,12 +304,20 @@ export const MCP_TOOLS = [
   {
     name: 'purge_document',
     description:
-      'Permanently purge a document from the active working tree and all local version snapshots (.ai-ops/versions) so its content can no longer be read via read_document at any version. Does not rewrite Git commit history.',
+      'Owner-only: permanently purge a document from the active working tree, all local version snapshots (.ai-ops/versions), and all commits in Git history. Refuses the purge when the caller is not the workspace owner recorded in .ai-ops/repository.yaml or company metadata. WARNING: Rewrites Git commit history, changing commit hashes and requiring a force-push (git push --force) if the library has a remote.',
     inputSchema: {
       type: 'object',
       properties: {
         company_id: { type: 'string', description: 'Company library ID.' },
         path: { type: 'string', description: 'Relative path inside the company library to purge.' },
+        caller: {
+          type: 'string',
+          description: 'Caller identifier. Must match the workspace owner in .ai-ops/repository.yaml or company metadata (defaults to "local-owner" when omitted).',
+        },
+        owner: {
+          type: 'string',
+          description: 'Optional alias for caller when verifying workspace ownership.',
+        },
         reason: { type: 'string', description: 'Optional audit reason for purging the document.' },
       },
       required: ['company_id', 'path'],
