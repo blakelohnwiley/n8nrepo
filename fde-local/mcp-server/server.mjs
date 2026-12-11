@@ -110,7 +110,7 @@ export const MCP_TOOLS = [
   {
     name: 'read_document',
     description:
-      'Read a document or uploaded source from a company library. Supports historical version lookup, character offset/length pagination (30,000 chars per page), and 1-based line_numbers for transcript citations (#L120-L124).',
+      'Read a document or uploaded source from a company library. Supports historical version lookup (including reading earlier versions of a removed document), character offset/length pagination (30,000 chars per page), and 1-based line_numbers for transcript citations (#L120-L124).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -125,6 +125,43 @@ export const MCP_TOOLS = [
         },
       },
       required: ['company_id', 'path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'read_documents',
+    description:
+      'Batch-read up to 50 documents from a company library in a single call. Each item can specify its own path, optional version (including earlier versions of removed documents), offset, length, and line_numbers.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        company_id: { type: 'string', description: 'Company library ID.' },
+        paths: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'List of document paths relative to library root.',
+        },
+        documents: {
+          type: 'array',
+          description: 'List of document read descriptors (path, optional version, offset, length, line_numbers).',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Document path relative to library root.' },
+              version: { type: 'string', description: 'Optional version token or batch_id.' },
+              offset: { type: 'number', description: 'Optional character offset.' },
+              length: { type: 'number', description: 'Optional character length.' },
+              line_numbers: { type: 'boolean', description: 'Optional 1-based line numbering flag.' },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+        },
+        offset: { type: 'number', description: 'Default character offset (default 0).' },
+        length: { type: 'number', description: 'Default maximum character length.' },
+        line_numbers: { type: 'boolean', description: 'Default 1-based line numbering flag.' },
+      },
+      required: ['company_id'],
       additionalProperties: false,
     },
   },
@@ -186,6 +223,92 @@ export const MCP_TOOLS = [
         summary: { type: 'string', description: 'Optional commit / batch summary.' },
       },
       required: ['company_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'patch_document',
+    description:
+      'Apply targeted string replacement(s) to an existing document in a company library without resending the full file. Enforces optimistic concurrency (base_version), rejects missing or ambiguous matches unless replace_all is true, runs full deterministic validation, and records a new version batch + Git commit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        company_id: { type: 'string', description: 'Company library ID.' },
+        path: { type: 'string', description: 'Relative path inside the company library.' },
+        base_version: {
+          type: 'string',
+          description: 'Optional version token or batch_id read prior to patching.',
+        },
+        old_string: { type: 'string', description: 'Exact text to find in the document.' },
+        new_string: { type: 'string', description: 'Replacement text.' },
+        replace_all: {
+          type: 'boolean',
+          description: 'When true, replaces all occurrences of old_string (default false).',
+        },
+        patches: {
+          type: 'array',
+          description: 'Optional ordered list of { old_string, new_string, replace_all } replacements.',
+          items: {
+            type: 'object',
+            properties: {
+              old_string: { type: 'string' },
+              new_string: { type: 'string' },
+              replace_all: { type: 'boolean' },
+            },
+            required: ['old_string', 'new_string'],
+            additionalProperties: false,
+          },
+        },
+        summary: { type: 'string', description: 'Optional commit / batch summary.' },
+      },
+      required: ['company_id', 'path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'remove_documents',
+    description:
+      'Remove one or more documents from the active working tree of a company library while preserving earlier version snapshots so historical versions can still be read with read_document(version). Reports any newly broken incoming links as pending findings.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        company_id: { type: 'string', description: 'Company library ID.' },
+        paths: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Relative document paths to remove from the working tree.',
+        },
+        documents: {
+          type: 'array',
+          description: 'Document removal descriptors with optional optimistic concurrency base_version.',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Relative path inside the company library.' },
+              base_version: { type: 'string', description: 'Optional expected current version.' },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+        },
+        summary: { type: 'string', description: 'Optional commit / batch summary.' },
+      },
+      required: ['company_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'purge_document',
+    description:
+      'Permanently purge a document from the active working tree and all local version snapshots (.ai-ops/versions) so its content can no longer be read via read_document at any version. Does not rewrite Git commit history.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        company_id: { type: 'string', description: 'Company library ID.' },
+        path: { type: 'string', description: 'Relative path inside the company library to purge.' },
+        reason: { type: 'string', description: 'Optional audit reason for purging the document.' },
+      },
+      required: ['company_id', 'path'],
       additionalProperties: false,
     },
   },
@@ -388,10 +511,18 @@ export class FdeMcpServer {
         return this.store.listDocuments(args);
       case 'read_document':
         return this.store.readDocument(args);
+      case 'read_documents':
+        return this.store.readDocuments(args);
       case 'search_documents':
         return this.store.searchDocuments(args);
       case 'save_documents':
         return this.store.saveDocuments(args);
+      case 'patch_document':
+        return this.store.patchDocument(args);
+      case 'remove_documents':
+        return this.store.removeDocuments(args);
+      case 'purge_document':
+        return this.store.purgeDocument(args);
       case 'list_versions':
         return this.store.listVersions(args);
       case 'start_document_uploads':

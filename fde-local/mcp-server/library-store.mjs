@@ -605,34 +605,46 @@ export class FdeLibraryStore {
     }
 
     const meta = this.readCompanyMeta(companyDir);
+    if (meta.purged_files?.[normPath]) {
+      throw new Error(`Document "${normPath}" has been purged from company "${company_id}".`);
+    }
+
+    const fullPath = path.join(companyDir, normPath);
+    const existsOnDisk = fs.existsSync(fullPath);
     let content = null;
     let resolvedVersion = meta.file_versions?.[normPath]?.version || 'v1';
+    let resolvedBatchId = meta.file_versions?.[normPath]?.batch_id || meta.latest_batch_id || 'batch-0000';
 
-    if (version && version !== resolvedVersion) {
-      const versionFile = path.join(companyDir, '.ai-ops', 'versions', `${version}.json`);
+    if (version) {
+      const versionsDir = path.join(companyDir, '.ai-ops', 'versions');
+      const versionFile = path.join(versionsDir, `${version}.json`);
       if (fs.existsSync(versionFile)) {
         const snap = JSON.parse(fs.readFileSync(versionFile, 'utf8'));
         if (snap.files && Object.prototype.hasOwnProperty.call(snap.files, normPath)) {
           content = snap.files[normPath];
-          resolvedVersion = version;
+          resolvedVersion = snap.file_versions?.[normPath]?.version || version;
+          resolvedBatchId = snap.batch_id || version;
         }
       }
-      if (content === null) {
-        for (const vf of fs.readdirSync(path.join(companyDir, '.ai-ops', 'versions')).sort().reverse()) {
-          const snap = JSON.parse(fs.readFileSync(path.join(companyDir, '.ai-ops', 'versions', vf), 'utf8'));
+      if (content === null && fs.existsSync(versionsDir)) {
+        for (const vf of fs.readdirSync(versionsDir).filter((f) => f.endsWith('.json')).sort().reverse()) {
+          const snap = JSON.parse(fs.readFileSync(path.join(versionsDir, vf), 'utf8'));
           if (snap.file_versions?.[normPath]?.version === version && snap.files?.[normPath] !== undefined) {
             content = snap.files[normPath];
             resolvedVersion = version;
+            resolvedBatchId = snap.batch_id || vf.replace(/\.json$/, '');
             break;
           }
         }
+      }
+      if (content === null && existsOnDisk && version === resolvedVersion) {
+        content = fs.readFileSync(fullPath, 'utf8');
       }
       if (content === null) {
         throw new Error(`Version "${version}" not found for document "${normPath}".`);
       }
     } else {
-      const fullPath = path.join(companyDir, normPath);
-      if (!fs.existsSync(fullPath)) {
+      if (!existsOnDisk) {
         throw new Error(`Document "${normPath}" does not exist in company "${company_id}".`);
       }
       content = fs.readFileSync(fullPath, 'utf8');
@@ -657,7 +669,7 @@ export class FdeLibraryStore {
       company_id,
       path: normPath,
       version: resolvedVersion,
-      batch_id: meta.file_versions?.[normPath]?.batch_id || meta.latest_batch_id || 'batch-0000',
+      batch_id: resolvedBatchId,
       frontmatter: parsed.data || {},
       total_length: totalLength,
       offset: startOffset,
@@ -665,6 +677,50 @@ export class FdeLibraryStore {
       next_offset: nextOffset,
       line_count: content.split(/\r?\n/).length,
       content: sliced,
+    };
+  }
+
+  readDocuments({ company_id, paths = [], documents = [], line_numbers = false, offset = 0, length = null }) {
+    this.getCompanyDir(company_id);
+    const rawItems = [
+      ...(Array.isArray(paths) ? paths : []),
+      ...(Array.isArray(documents) ? documents : []),
+    ];
+    if (rawItems.length === 0) {
+      throw new Error('read_documents requires a non-empty "paths" or "documents" array.');
+    }
+    if (rawItems.length > 50) {
+      throw new Error('read_documents accepts at most 50 documents per call.');
+    }
+
+    const results = [];
+    for (const item of rawItems) {
+      const reqObj = typeof item === 'string' ? { path: item } : item || {};
+      try {
+        const doc = this.readDocument({
+          company_id,
+          path: reqObj.path,
+          version: reqObj.version ?? null,
+          offset: reqObj.offset ?? offset,
+          length: reqObj.length ?? length,
+          line_numbers: reqObj.line_numbers ?? line_numbers,
+        });
+        results.push({ ok: true, ...doc });
+      } catch (err) {
+        results.push({
+          ok: false,
+          company_id,
+          path: String(reqObj.path || '').replace(/\\/g, '/').replace(/^\/+/, ''),
+          version: reqObj.version ?? null,
+          error: err.message,
+        });
+      }
+    }
+
+    return {
+      company_id,
+      count: results.length,
+      documents: results,
     };
   }
 
@@ -982,6 +1038,7 @@ export class FdeLibraryStore {
       if (normFilter) {
         const touched =
           (snap.saved || []).some((s) => s.path === normFilter) ||
+          (snap.removed || []).some((r) => r.path === normFilter) ||
           (snap.moves || []).some((m) => m.from === normFilter || m.to === normFilter);
         if (!touched) continue;
       }
@@ -990,6 +1047,7 @@ export class FdeLibraryStore {
         timestamp: snap.timestamp,
         summary: snap.summary,
         saved: snap.saved || [],
+        removed: snap.removed || [],
         moves: snap.moves || [],
         document_version: normFilter ? snap.file_versions?.[normFilter]?.version || null : undefined,
       });
@@ -1000,6 +1058,399 @@ export class FdeLibraryStore {
       path: normFilter,
       count: versions.length,
       versions,
+    };
+  }
+
+  patchDocument({
+    company_id,
+    path: relPath,
+    base_version = null,
+    old_string = undefined,
+    new_string = undefined,
+    replace_all = false,
+    patches = null,
+    summary = '',
+  }) {
+    const companyDir = this.getCompanyDir(company_id);
+    const normPath = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normPath || normPath.includes('..')) {
+      throw new Error(`Invalid document path: "${relPath}"`);
+    }
+    if (normPath === '.ai-ops/repository.yaml') {
+      return {
+        ok: false,
+        refused: true,
+        batch_id: null,
+        findings: {
+          blocking: [
+            {
+              code: 'repository_yaml_protected',
+              path: normPath,
+              message: '.ai-ops/repository.yaml is server-owned and cannot be modified.',
+            },
+          ],
+          pending: [],
+        },
+      };
+    }
+
+    const fullPath = path.join(companyDir, normPath);
+    if (!fs.existsSync(fullPath)) {
+      throw new Error(`Document "${normPath}" does not exist in company "${company_id}".`);
+    }
+
+    const meta = this.readCompanyMeta(companyDir);
+    if (base_version) {
+      const currentVer = meta.file_versions?.[normPath]?.version || 'v1';
+      const currentBatch = meta.file_versions?.[normPath]?.batch_id || meta.latest_batch_id;
+      if (base_version !== currentVer && base_version !== currentBatch) {
+        return {
+          ok: false,
+          refused: true,
+          batch_id: null,
+          findings: {
+            blocking: [
+              {
+                code: 'base_version_conflict',
+                path: normPath,
+                expected_base_version: base_version,
+                actual_version: currentVer,
+                message: `Stale patch refused on "${normPath}": base_version "${base_version}" does not match current version "${currentVer}".`,
+              },
+            ],
+            pending: [],
+          },
+        };
+      }
+    }
+
+    const patchList = Array.isArray(patches) && patches.length > 0
+      ? patches
+      : [{ old_string, new_string, replace_all }];
+
+    let updatedContent = fs.readFileSync(fullPath, 'utf8');
+    let totalReplacements = 0;
+
+    for (let i = 0; i < patchList.length; i++) {
+      const p = patchList[i] || {};
+      const targetStr = p.old_string ?? p.find ?? p.old_text;
+      const replacementStr = p.new_string ?? p.replace ?? p.new_text;
+      const repAll = Boolean(p.replace_all ?? replace_all);
+
+      if (typeof targetStr !== 'string' || targetStr.length === 0 || typeof replacementStr !== 'string') {
+        throw new Error(`Patch operation #${i + 1} requires a non-empty "old_string" and a string "new_string".`);
+      }
+
+      const parts = updatedContent.split(targetStr);
+      const occurrences = parts.length - 1;
+      if (occurrences === 0) {
+        return {
+          ok: false,
+          refused: true,
+          batch_id: null,
+          findings: {
+            blocking: [
+              {
+                code: 'patch_target_not_found',
+                path: normPath,
+                patch_index: i,
+                message: `old_string not found in "${normPath}".`,
+              },
+            ],
+            pending: [],
+          },
+        };
+      }
+      if (occurrences > 1 && !repAll) {
+        return {
+          ok: false,
+          refused: true,
+          batch_id: null,
+          findings: {
+            blocking: [
+              {
+                code: 'patch_ambiguous_match',
+                path: normPath,
+                patch_index: i,
+                occurrences,
+                message: `old_string matches ${occurrences} locations in "${normPath}". Provide more surrounding context or set replace_all: true.`,
+              },
+            ],
+            pending: [],
+          },
+        };
+      }
+
+      if (repAll) {
+        updatedContent = parts.join(replacementStr);
+        totalReplacements += occurrences;
+      } else {
+        const idx = updatedContent.indexOf(targetStr);
+        updatedContent =
+          updatedContent.slice(0, idx) + replacementStr + updatedContent.slice(idx + targetStr.length);
+        totalReplacements += 1;
+      }
+    }
+
+    const saveRes = this.saveDocuments({
+      company_id,
+      documents: [
+        {
+          path: normPath,
+          content: updatedContent,
+          base_version: base_version || undefined,
+        },
+      ],
+      summary: summary || `Patch ${normPath}`,
+    });
+
+    return {
+      ...saveRes,
+      path: normPath,
+      replacements: totalReplacements,
+    };
+  }
+
+  removeDocuments({ company_id, paths = [], documents = [], summary = '' }) {
+    const companyDir = this.getCompanyDir(company_id);
+    const meta = this.readCompanyMeta(companyDir);
+    const existingFiles = this.walkLibraryFiles(companyDir);
+
+    const workingMap = new Map();
+    for (const relPath of existingFiles) {
+      workingMap.set(relPath, fs.readFileSync(path.join(companyDir, relPath), 'utf8'));
+    }
+
+    const rawItems = [
+      ...(Array.isArray(paths) ? paths : []),
+      ...(Array.isArray(documents) ? documents : []),
+    ];
+    if (rawItems.length === 0) {
+      throw new Error('remove_documents requires a non-empty "paths" or "documents" array.');
+    }
+
+    const blockingFindings = [];
+    const pendingFindings = [];
+    const normalizedRemovals = [];
+
+    for (const item of rawItems) {
+      const obj = typeof item === 'string' ? { path: item } : item || {};
+      const normPath = String(obj.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!normPath || normPath.includes('..')) {
+        blockingFindings.push({
+          code: 'invalid_document_path',
+          path: normPath,
+          message: `Invalid document path "${obj.path}".`,
+        });
+        continue;
+      }
+      if (normPath === '.ai-ops/repository.yaml') {
+        blockingFindings.push({
+          code: 'repository_yaml_protected',
+          path: normPath,
+          message: '.ai-ops/repository.yaml is server-owned and cannot be removed.',
+        });
+        continue;
+      }
+      if (!workingMap.has(normPath)) {
+        blockingFindings.push({
+          code: 'remove_target_missing',
+          path: normPath,
+          message: `Cannot remove "${normPath}" because it does not exist in library "${company_id}".`,
+        });
+        continue;
+      }
+      if (obj.base_version) {
+        const currentVer = meta.file_versions?.[normPath]?.version || 'v1';
+        const currentBatch = meta.file_versions?.[normPath]?.batch_id || meta.latest_batch_id;
+        if (obj.base_version !== currentVer && obj.base_version !== currentBatch) {
+          blockingFindings.push({
+            code: 'base_version_conflict',
+            path: normPath,
+            expected_base_version: obj.base_version,
+            actual_version: currentVer,
+            message: `Stale remove refused on "${normPath}": base_version "${obj.base_version}" does not match current version "${currentVer}".`,
+          });
+          continue;
+        }
+      }
+      normalizedRemovals.push(normPath);
+    }
+
+    if (blockingFindings.length > 0) {
+      return {
+        ok: false,
+        refused: true,
+        batch_id: null,
+        findings: {
+          blocking: blockingFindings,
+          pending: [],
+        },
+      };
+    }
+
+    const uniqueRemovals = Array.from(new Set(normalizedRemovals));
+    for (const normPath of uniqueRemovals) {
+      workingMap.delete(normPath);
+    }
+
+    for (const [docPath, content] of workingMap.entries()) {
+      const { pending } = validateDocument({
+        relPath: docPath,
+        content,
+        getDocumentContent: (targetPath) => workingMap.get(targetPath) ?? null,
+      });
+      for (const p of pending) {
+        if (p.code === 'unresolved_link_target' && uniqueRemovals.includes(p.target)) {
+          pendingFindings.push(p);
+        }
+      }
+    }
+
+    const nextCounter = (Number(meta.batch_counter) || 0) + 1;
+    const batchId = `batch-${String(nextCounter).padStart(4, '0')}`;
+    const now = new Date().toISOString();
+
+    meta.file_versions = meta.file_versions || {};
+    meta.removed_files = meta.removed_files || {};
+    const removedRecords = [];
+
+    for (const normPath of uniqueRemovals) {
+      const fullPath = path.join(companyDir, normPath);
+      if (fs.existsSync(fullPath)) {
+        fs.unlinkSync(fullPath);
+      }
+      const prevVersion = meta.file_versions[normPath]?.version || 'v1';
+      meta.removed_files[normPath] = {
+        last_version: prevVersion,
+        removed_in_batch: batchId,
+        removed_at: now,
+      };
+      delete meta.file_versions[normPath];
+      removedRecords.push({
+        path: normPath,
+        previous_version: prevVersion,
+        batch_id: batchId,
+      });
+    }
+
+    meta.batch_counter = nextCounter;
+    meta.latest_batch_id = batchId;
+    meta.updated_at = now;
+    this.writeCompanyMeta(companyDir, meta);
+
+    const snapshotObj = {
+      batch_id: batchId,
+      timestamp: now,
+      summary: summary || `Removed ${removedRecords.length} document(s): ${uniqueRemovals.join(', ')}`,
+      saved: [],
+      removed: removedRecords,
+      moves: [],
+      relinked: [],
+      not_relinked: [],
+      file_versions: JSON.parse(JSON.stringify(meta.file_versions)),
+      files: Object.fromEntries(workingMap.entries()),
+    };
+    const versionSnapPath = path.join(companyDir, '.ai-ops', 'versions', `${batchId}.json`);
+    fs.writeFileSync(versionSnapPath, JSON.stringify(snapshotObj, null, 2) + '\n', 'utf8');
+
+    let gitCommit = null;
+    try {
+      if (fs.existsSync(path.join(companyDir, '.git'))) {
+        execFileSync('git', ['add', '-A'], { cwd: companyDir });
+        const commitMsg = summary
+          ? `[${batchId}] ${summary}`
+          : `[${batchId}] Remove ${uniqueRemovals.join(', ')}`;
+        execFileSync('git', ['commit', '-q', '--allow-empty', '-m', commitMsg], { cwd: companyDir });
+        gitCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: companyDir }).toString().trim();
+      }
+    } catch {
+      // Best-effort git commit
+    }
+
+    return {
+      ok: true,
+      batch_id: batchId,
+      git_commit: gitCommit,
+      removed: removedRecords,
+      findings: {
+        blocking: [],
+        pending: pendingFindings,
+      },
+    };
+  }
+
+  purgeDocument({ company_id, path: relPath, reason = '' }) {
+    const companyDir = this.getCompanyDir(company_id);
+    const normPath = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normPath || normPath.includes('..')) {
+      throw new Error(`Invalid document path: "${relPath}"`);
+    }
+    if (normPath === '.ai-ops/repository.yaml') {
+      throw new Error('.ai-ops/repository.yaml is server-owned and cannot be purged.');
+    }
+
+    const fullPath = path.join(companyDir, normPath);
+    const existedInWorkingTree = fs.existsSync(fullPath);
+    const versionsDir = path.join(companyDir, '.ai-ops', 'versions');
+    let snapshotsScrubbed = 0;
+
+    if (fs.existsSync(versionsDir)) {
+      for (const vf of fs.readdirSync(versionsDir).filter((f) => f.endsWith('.json'))) {
+        const snapPath = path.join(versionsDir, vf);
+        const snap = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
+        let modified = false;
+
+        if (snap.files && Object.prototype.hasOwnProperty.call(snap.files, normPath)) {
+          delete snap.files[normPath];
+          modified = true;
+        }
+        if (snap.file_versions && Object.prototype.hasOwnProperty.call(snap.file_versions, normPath)) {
+          delete snap.file_versions[normPath];
+          modified = true;
+        }
+        if (Array.isArray(snap.saved) && snap.saved.some((s) => s.path === normPath)) {
+          snap.saved = snap.saved.filter((s) => s.path !== normPath);
+          modified = true;
+        }
+        if (Array.isArray(snap.removed) && snap.removed.some((r) => r.path === normPath)) {
+          snap.removed = snap.removed.filter((r) => r.path !== normPath);
+          modified = true;
+        }
+
+        if (modified) {
+          snapshotsScrubbed += 1;
+          fs.writeFileSync(snapPath, JSON.stringify(snap, null, 2) + '\n', 'utf8');
+        }
+      }
+    }
+
+    if (!existedInWorkingTree && snapshotsScrubbed === 0) {
+      throw new Error(`Document "${normPath}" was not found in working tree or version history of company "${company_id}".`);
+    }
+
+    if (existedInWorkingTree) {
+      fs.unlinkSync(fullPath);
+    }
+
+    const meta = this.readCompanyMeta(companyDir);
+    if (meta.file_versions) delete meta.file_versions[normPath];
+    if (meta.removed_files) delete meta.removed_files[normPath];
+    meta.purged_files = meta.purged_files || {};
+    meta.purged_files[normPath] = {
+      purged_at: new Date().toISOString(),
+      reason: reason || null,
+    };
+    meta.updated_at = new Date().toISOString();
+    this.writeCompanyMeta(companyDir, meta);
+
+    return {
+      ok: true,
+      company_id,
+      purged_path: normPath,
+      existed_in_working_tree: existedInWorkingTree,
+      snapshots_scrubbed: snapshotsScrubbed,
+      git_history_rewritten: false,
     };
   }
 
