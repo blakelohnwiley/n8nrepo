@@ -1,11 +1,13 @@
-# Codex config.toml snippet for Local FDE App MCP Server (replaces https://fde.digitaloperationsinstitute.com/mcp)
+# Codex config.toml snippet for Local Standalone FDE App MCP Server
+# Replaces https://fde.digitaloperationsinstitute.com/mcp completely
+
 [mcp_servers.fde-app]
 command = "node"
-args = ["/agent/repos/n8nrepo/fde-local/mcp-server/server.mjs"]
+args = ["./fde-local/mcp-server/server.mjs"]
 
 [mcp_servers.fde-app.env]
-FDE_DATA_DIR = "/agent/repos/n8nrepo/fde-local/libraries"
+FDE_DATA_DIR = "./fde-local/libraries"
 
-# Optional HTTP transport mode (when running `node fde-local/mcp-server/server.mjs --http --port 4174`):
+# Optional HTTP transport mode (when running `node ./fde-local/mcp-server/server.mjs --http --port 4174`):
 # [mcp_servers.fde-app-http]
 # url = "http://127.0.0.1:4174/mcp"

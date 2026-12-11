@@ -1,6 +1,7 @@
 # Order Intake
 
-**Owner role:** → [owner.md](../roles/owner.md)
+**Primary record:** order (spine)
+**Accountable owner:** → [owner.md](../roles/owner.md)
 **Last updated:** 2026-06-10
 
 ## Jobs-to-be-done

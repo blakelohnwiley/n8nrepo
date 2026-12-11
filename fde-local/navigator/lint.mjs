@@ -38,23 +38,11 @@ const ROOT_FILE_TYPES = {
   'profile.md': { type: 'profile', template: 'profile.md' },
   'glossary.md': { type: 'glossary', template: 'glossary.md' },
   'open-questions.md': { type: 'open-questions', template: 'open-questions.md' },
-  'data-architecture.md': { type: 'data-architecture', template: 'data-architecture.md' },
-  'evidence-index.md': { type: 'evidence-index', template: 'evidence-index.md' },
-  'interview-plan.md': { type: 'interview-plan', template: 'interview-plan.md' },
 };
 const FOLDER_TYPES = {
   roles: { type: 'role', template: 'role.md' },
   tools: { type: 'tool', template: 'tool.md' },
   workflows: { type: 'workflow', template: 'workflow.md' },
-  'workflow-families': { type: 'workflow-family', template: 'workflow-family.md' },
-  journeys: { type: 'journey', template: 'customer-journey.md' },
-  decisions: { type: 'decision', template: 'decision.md' },
-  policies: { type: 'policy', template: 'policy.md' },
-  roadmaps: { type: 'roadmap', template: 'roadmap.md' },
-  projects: { type: 'project', template: 'project.md' },
-  scopes: { type: 'technical-scope', template: 'technical-scope.md' },
-  metrics: { type: 'metric', template: 'metric.md' },
-  evals: { type: 'eval-cases', template: 'eval-cases.md' },
 };
 
 // Map a workspace-relative path to its document type (or null if not linted).
