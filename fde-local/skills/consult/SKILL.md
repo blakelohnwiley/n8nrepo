@@ -319,7 +319,7 @@ Do not make the same fact independently canonical in two places. In particular, 
 
 ```text
 User
-  -> Cursor, Claude Code, Cowork, Codex, or n8n
+  -> Cursor, Claude Code, Cowork, Codex, or any MCP Client
       -> FDE App orchestrator (this skill; `start`, `map`, `plan`, `scope`, and `help` load it)
           -> specialist prompts in prompts/, each run by a fresh subagent
           -> Local FDE App MCP server (`fde-app` -> `fde-local/mcp-server/server.mjs`)

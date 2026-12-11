@@ -1,47 +1,119 @@
-# n8n Forward Deployed Engineering — Workflows & Interview Prep (`n8nrepo`)
+# FDE App — Standalone Local MCP Server, Skills, Specialist Agents, Hooks & Navigator (`v4.9.7-local`)
 
-Workspace for **Blake Lohn-Wiley's** n8n Forward Deployed Engineering (FDE) interview prep and live workflow library deployed on **`https://applyready.app.n8n.cloud`** (`n8n@3.4.5`).
+Extracted and reverse-engineered from **`https://fdeapp.digitaloperationsinstitute.com/getting-started`**, **`https://fde.digitaloperationsinstitute.com/mcp`**, and **[`3rd-Brain/AI-Operations-Consultant`](https://github.com/3rd-Brain/AI-Operations-Consultant)** (`v4.9.7`, `v3.3.0`, and `v1.0.0`) using **[`NabilRFG12/Reverse-Engineer-anything`](https://github.com/NabilRFG12/Reverse-Engineer-anything)** (`rea-agents@6.0.0`).
 
-- **n8n Cloud Workspace:** [https://applyready.app.n8n.cloud](https://applyready.app.n8n.cloud)
-- **First Call:** Tuesday, Dec 8, 2026 · **7:30–8:00 AM MT** (`America/Denver`, UTC-7) / 3:30–4:00 PM CET (Berlin) on Google Meet
-- **With:** **Viktoriia Dankevych**, Senior Talent Acquisition Partner (n8n — Forward Deployed Engineering)
+This is a **100% standalone local package** — with **zero cloud login**, **zero WorkOS AuthKit dependency**, **zero external workflow dependencies**, and **zero external npm runtime dependencies** (pure Node.js `>=18` built-ins).
 
 ---
 
-## Live Workflows & AI Agents Created on `applyready.app.n8n.cloud`
+## 1. Reverse-Engineering Provenance (`NabilRFG12/Reverse-Engineer-anything`)
 
-All 5 workflows and AI agent orchestrators are live in your [applyready.app.n8n.cloud](https://applyready.app.n8n.cloud) workspace (with active production webhooks and verified green runs in the **Executions** tab):
-
-| # | Live n8n Cloud Link | Status | Local JSON | Architecture Pattern |
+| Target | REA Workflow Tool | REA Evidence ID | Root Artifact SHA-256 | Graph |
 |---|---|---|---|---|
-| **01** | [01 - Google Sheets to Slack Sync](https://applyready.app.n8n.cloud/workflow/FaRmcGCcs1sQgz5D) | Saved (OAuth template) | [`workflows/01-google-sheets-to-slack-sync.json`](workflows/01-google-sheets-to-slack-sync.json) | **Idempotent Polling Sync:** Schedule Trigger (5m) → Google Sheets Read (`Tasks`) → Filter (`status == Ready` & `slack_notified != true`) → Code (SHA-256 row fingerprint & dedupe) → IF (`is_urgent`) → Slack (`#ops-urgent` vs `#task-board-sync`) → Google Sheets Update (`slack_notified = true` write-back). |
-| **02** | [02 - Sheet-to-Slack Webhook Simulator](https://applyready.app.n8n.cloud/workflow/zqS97RhJuzgyKM70) | **Active / Published** (`POST /webhook/sheet-row-sync`) | [`workflows/02-webhook-to-slack-local-demo.json`](workflows/02-webhook-to-slack-local-demo.json) | **Live Webhook Simulator:** Webhook Trigger → Code (filter, SHA-256 dedupe, Slack formatter) → IF Priority → Set Urgent / Standard → Merge (`append`) → Respond to Webhook. |
-| **03** | [03 - AgentsOrch Multi-Agent Router & Gate](https://applyready.app.n8n.cloud/workflow/whshYVNgcyWSoou8) | **Active / Published** (`POST /webhook/agentsorch-dispatch`) | [`workflows/03-agentsorch-router-n8n.json`](workflows/03-agentsorch-router-n8n.json) | **Deterministic AgentsOrch Router:** Webhook Trigger → Code (SHA-256 brief verification + specialist allowlist vs `Branch Push Captain` / `Tech Lead` human gate) → 3-way Switch (`Allowed Specialist`, `Privacy Gate`, `Hold for Blake 1:1 Gate`) → Respond to Webhook. |
-| **04** | [04 - AgentsOrch AI Coordinator & Sub-Agents](https://applyready.app.n8n.cloud/workflow/rm1EANjkiARxf5IP) | **Active / Published** (Chat + `/webhook/agentsorch-ai-agent`) | [`workflows/04-agentsorch-ai-agent-orchestrator.json`](workflows/04-agentsorch-ai-agent-orchestrator.json) | **LangChain AI Agent + Specialist Tools:** `Grok Bot · Coordinator Agent` (`@n8n/n8n-nodes-langchain.agent`) + Gemini 2.5 Flash Model + Window Buffer Memory + 4 Specialist Code Tools (`Startup QA Bot`, `Docs Auditor`, `Redaction Sentinel`, `Projects Manager Board`) + Structured Output Parser → `Requires Blake 1:1 Gate?` IF node. |
-| **05** | [05 - Bionic Hybrid Fleet Model Router](https://applyready.app.n8n.cloud/workflow/pSVE3d8lkELwmzI5) | **Active / Published** (`POST /webhook/bionic-fleet-route`) | [`workflows/05-bionic-hybrid-fleet-router.json`](workflows/05-bionic-hybrid-fleet-router.json) | **Hybrid Local/Cloud Inference Router:** Routes tasks across local Windows LM Studio (`gemma-4-e4b`, `gemma-4-12b`, `qwen3-coder-30b`, `qwen3.8-27b` via LM Link `:1234`) and escalates `deploy/PR/CI`, `multi-service`, or `local_failures >= 2` to Cloud Frontier Coordinator. |
+| `fdeapp.digitaloperationsinstitute.com/_next/static/chunks/` (`3i_jdur79eufw.js`, `23htki545q7vf.js`, `turbopack-35mos17pvzhq5.js`) | `analyze_javascript_application` | `ev_4504605c87646d160de6044328e01e5487541e662dea330582043b05762ae519` | `6478ebf47b64204cf8c68fe963c34176cc9a3a3d3c7ecc11409b4b0e39946325` | 28 nodes, 31 edges (`agm_146a1dd94f267ef826441eab7a093b8225b426fc629c5b6a790a357385123edf`) |
+| `3rd-Brain/AI-Operations-Consultant` Local Navigator & Linter (`server.mjs`, `lint.mjs`, `public/app.js`) | `analyze_javascript_application` | `ev_0c10f899e3173f37f5e8cbfe634bcbe20022f17171e6d2baa1ce486307ebfa81` | `6a10c07c560344001345baca9c51602187ed4133819b3a3d3c7ecc11409b4b0` | 40 nodes, 51 edges (`agm_428a0c9242aa03f7cea1411a75d449d36e0118c817e96099411f49f68b509b3b`) |
+| `fde-local/mcp-server/` (`server.mjs`, `library-store.mjs`, `validator.mjs`, `package.json`) | `analyze_javascript_application` | `ev_c17eb54f44305d7aa1ed8e7e03b8d043e21c7761d0456841dfe03f6edcc03b58` | `72f44f5dc4ada7ef6f50ac765e1aab390bb634497ab0ee393e8a535d8d45d52d` | 57 nodes, 72 edges (`agm_ede43c209c3e3cf3b6d3bd4e19a8bc3360ce3af02c75a3a5b8aea76d09a16d7b`) |
 
 ---
 
-## Screenshots & Walkthrough (`screenshots/`)
+## 2. Project Structure
 
-Captured from the live `applyready.app.n8n.cloud` workspace (viewport 1600x1000). Index: [`screenshots/README.md`](screenshots/README.md).
+```text
+.
+├── package.json                 # Root standalone package (npm start, npm test, npm run navigator, npm run lint)
+├── plugin.json                  # Root plugin manifest (skills, agents, hooks, local fde-app MCP server)
+├── .claude-plugin/              # Claude Code / Cowork plugin + marketplace manifests
+├── .cursor/mcp.json             # Cursor MCP registration (local fde-app server)
+├── .mcp.json                    # Standard MCP client configuration
+└── fde-local/
+    ├── mcp-server/
+    │   ├── server.mjs           # Dual-transport Local MCP Server (stdio + Streamable HTTP/REST on :4174)
+    │   ├── library-store.mjs    # Local company library engine, graph builder, version store & Git commits
+    │   ├── validator.mjs        # Deterministic YAML/template/link/anchor/quote validator & link rewriter
+    │   └── package.json         # Zero-dependency Node >=18 package
+    ├── skills/
+    │   ├── consult/             # Core FDE App 4.9.7 orchestrator skill
+    │   │   ├── SKILL.md         # Full framework canon + orchestrator instructions (wired to local MCP)
+    │   │   ├── pack.yaml        # 34 canonical artifact type definitions
+    │   │   ├── prompts/         # All 28 FDE App v4.9.7 specialist subagent prompts
+    │   │   ├── templates/       # All 41 canonical Markdown + YAML templates
+    │   │   └── references/      # All 15 operating references & Digital Operations Playbook chapters
+    │   ├── start/SKILL.md       # First session & onboarding entry skill
+    │   ├── map/SKILL.md         # Company, workflow, role & interview mapping skill
+    │   ├── plan/SKILL.md        # Pain prioritization, Roadmap, Project, Future State & Value skill
+    │   ├── scope/SKILL.md       # Technical Scope, Agent Skill, Eval Plan, Release Gate & Rollout skill
+    │   ├── help/SKILL.md        # Help & "What's next" priority routing skill
+    │   └── doi-*/SKILL.md       # All 12 legacy DOI Method phase skills (v1.0.0)
+    ├── agents/
+    │   ├── fde-*.md             # 28 standalone specialist agent definitions (v4.9.7)
+    │   └── doi-review/AGENT.md  # Isolated DOI Method critic agent (v1.0.0)
+    ├── hooks/
+    │   ├── hooks.json           # Claude Code / Cursor lifecycle hooks manifest
+    │   ├── prompt-injection-guard.mjs # Scans source material for prompt injection attempts
+    │   ├── post-save-lint.mjs   # Validates library structure & citations after save_documents
+    │   ├── session-intake-check.mjs # Checks for sources waiting for intake & due/overdue follow-ups
+    │   └── pre-commit           # Git pre-commit hook blocking incomplete template saves
+    ├── navigator/
+    │   ├── server.mjs           # Local Navigator web app (System Map, SOP flowcharts, Editor)
+    │   ├── lint.mjs             # Template-completeness CLI linter
+    │   └── public/              # Interactive frontend UI (index.html, app.js, style.css)
+    ├── scripts/
+    │   ├── install-local-fde.sh # One-command local installer for Cursor, Claude Code & Codex
+    │   ├── score-assessment.sh  # Deterministic 30-question maturity scorer with Hard Cap Gates
+    │   ├── calculate-friction.sh # Deterministic task & role friction tax calculator
+    │   ├── aggregate-snapshot.sh # Role & department snapshot aggregator
+    │   ├── check-prerequisites.sh # Phase gate verifier
+    │   ├── init-workspace.sh    # Workspace initializer
+    │   └── update-state.sh      # State tracker
+    ├── connectors/
+    │   ├── codex-config.toml    # Codex MCP configuration
+    │   └── opencode.json        # OpenCode MCP configuration
+    └── test/
+        └── mcp-server.test.mjs  # End-to-end automated test suite
+```
 
-| Artifact | Preview |
-|---|---|
-| Home overview (5 workflows) | [`screenshots/00-home-overview.png`](screenshots/00-home-overview.png) |
-| Workflow 01 canvas | [`screenshots/01-google-sheets-to-slack.png`](screenshots/01-google-sheets-to-slack.png) |
-| Workflow 02 canvas | [`screenshots/02-sheet-to-slack-webhook.png`](screenshots/02-sheet-to-slack-webhook.png) |
-| Workflow 03 canvas | [`screenshots/03-agentsorch-router.png`](screenshots/03-agentsorch-router.png) |
-| Workflow 04 AI Agent canvas | [`screenshots/04-agentsorch-ai-coordinator.png`](screenshots/04-agentsorch-ai-coordinator.png) |
-| Workflow 05 Bionic Fleet canvas | [`screenshots/05-bionic-fleet-router.png`](screenshots/05-bionic-fleet-router.png) |
-| Executions list (8 successes) | [`screenshots/06-executions-list.png`](screenshots/06-executions-list.png) |
-| Video walkthrough | [`screenshots/walkthrough-home-workflows-executions.mp4`](screenshots/walkthrough-home-workflows-executions.mp4) |
+---
 
-## Quick Commands
+## 3. All 18 Local `fde-app` MCP Tools
 
-| Goal | Command |
-|---|---|
-| **Live Call Cheat Sheet** ("Why n8n", 3 STAR stories, workflow walkthrough, questions for Viktoriia) | [`prep/INTERVIEW-CHEATSHEET.md`](prep/INTERVIEW-CHEATSHEET.md) |
-| **Validate all 5 workflow JSONs** | `python3 scripts/validate-workflows.py` |
-| **Trigger live Sheet-to-Slack webhook on `applyready.app.n8n.cloud`** | `./scripts/send-test-row.sh --prod` |
-| **Trigger live AgentsOrch Router webhook on `applyready.app.n8n.cloud`** | `./scripts/send-test-row.sh --agentsorch webhook` |
+| # | Tool Name | Purpose |
+|---|---|---|
+| 1 | `get_help` | Returns FDE App capabilities, chains, frameworks, and workspace overview. |
+| 2 | `list_companies` | Lists all local company libraries in `FDE_DATA_DIR`. |
+| 3 | `create_company` | Initializes a new company library (`.ai-ops/repository.yaml`, canonical folders, Git repo). |
+| 4 | `get_engagement_state` | Returns document inventory, stub counts, sources waiting for intake, open questions, pain ranking, maturity signal, due follow-ups, pending findings, and `what_is_next`. |
+| 5 | `get_context` | Returns the 1-hop graph neighborhood (Markdown links, backlinks, YAML relationships, canonical records) around target documents. |
+| 6 | `list_documents` | Lists documents in a company library (with `prefix` and `type` filters). |
+| 7 | `read_document` | Reads a document with support for historical `version`, `offset`/`length` pagination, and `line_numbers: true` for `#L120-L124` citations. |
+| 8 | `search_documents` | Keyword/regex search returning paths, line numbers, nearest heading anchors, and snippets. |
+| 9 | `save_documents` | Atomic batch save & lifecycle `moves` with `base_version` concurrency check, automatic cross-library link rewriting, deterministic template/YAML/citation/quote validation, version snapshot, and Git commit. |
+| 10 | `list_versions` | Lists immutable batch history (`batch-0001`, ...) for a company library or file. |
+| 11 | `start_document_uploads` | Ingests up to 50 local files (transcripts, SOPs, exports) into the library and marks them as waiting for Evidence Intake. |
+| 12 | `list_follow_ups` | Lists follow-ups (`proof-check`, `baseline-refresh`, `eval-plan-revisit`, `rollout-step`, `follow-up-interview`), flagging overdue/due-soon items. |
+| 13 | `save_follow_ups` | Creates, updates, or closes follow-ups (`completed` or `skipped` — never deleted). |
+| 14 | `lint_library` | Runs full template-completeness, YAML schema, citation, and `open-questions.md` hygiene checks across a company library. |
+| 15 | `list_specialists` | Lists all 29 specialist agents/prompts with their templates, references, and write boundaries. |
+| 16 | `get_specialist_prompt` | Renders a complete subagent dispatch prompt packet with interpolated variables and canonical templates. |
+| 17 | `run_doi_math` | Runs deterministic calculations for `maturity` (30 questions + Hard Cap Gates), `friction` (Task Friction + Role Friction Tax %), and `ice` (Impact × Confidence × Ease). |
+| 18 | `export_library` | Exports a company library with full Git history and Navigator launch command. |
+
+---
+
+## 4. Quick Start
+
+```bash
+# Install CLI links, skills, agents, and MCP registration locally
+npm run install:local
+
+# Run the MCP Server in stdio mode (used automatically by Cursor / Claude Code / Codex)
+npm start
+
+# Or run the MCP Server in Streamable HTTP / JSON-RPC mode on port 4174
+npm run start:http
+
+# Launch the Local Navigator Web UI on port 4173
+ROOT="./fde-local/libraries/<company_id>" npm run navigator
+
+# Run the automated test suites
+npm test
+```

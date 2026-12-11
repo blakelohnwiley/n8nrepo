@@ -1,0 +1,20 @@
+{
+  "name": "fde-app",
+  "version": "4.9.7",
+  "description": "Standalone Local FDE App (Forward Deployed Engineer): local MCP server, 18 skills, 29 specialist agents, 41 templates, 15 references/playbooks, hooks, and local Navigator UI — no external FDE App cloud connector required.",
+  "author": {
+    "name": "Digital Operations Institute (Local Standalone Extraction)"
+  },
+  "skills": "./fde-local/skills/",
+  "agents": "./fde-local/agents/",
+  "hooks": "./fde-local/hooks/hooks.json",
+  "mcpServers": {
+    "fde-app": {
+      "command": "node",
+      "args": ["./fde-local/mcp-server/server.mjs"],
+      "env": {
+        "FDE_DATA_DIR": "./fde-local/libraries"
+      }
+    }
+  }
+}

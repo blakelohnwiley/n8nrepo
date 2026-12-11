@@ -1,0 +1,24 @@
+{
+  "name": "fde-local-mcp",
+  "version": "4.9.7",
+  "description": "Standalone Local FDE App (Forward Deployed Engineer): local MCP server, 18 skills, 29 specialist agents, 41 templates, 15 references/playbooks, hooks, and local Navigator web UI — zero external cloud or workflow dependencies.",
+  "type": "module",
+  "main": "./fde-local/mcp-server/server.mjs",
+  "bin": {
+    "fde-mcp-server": "./fde-local/mcp-server/server.mjs",
+    "fde-navigator": "./fde-local/navigator/server.mjs",
+    "fde-lint": "./fde-local/navigator/lint.mjs"
+  },
+  "scripts": {
+    "install:local": "bash ./fde-local/scripts/install-local-fde.sh",
+    "start": "node ./fde-local/mcp-server/server.mjs",
+    "start:http": "node ./fde-local/mcp-server/server.mjs --http --port 4174",
+    "navigator": "node ./fde-local/navigator/server.mjs --port 4173",
+    "lint": "node ./fde-local/navigator/lint.mjs",
+    "test": "node --test ./fde-local/test/mcp-server.test.mjs ./fde-local/navigator/test/lint.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

@@ -39,7 +39,7 @@ Cut the time between order placed and order shipped.
 
 Hired a second fulfillment person last quarter.
 
-## Maturity signal
+## Operating signal
 
 Process is mostly in one owner's head; tools are solid but disconnected.
 

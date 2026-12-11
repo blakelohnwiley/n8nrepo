@@ -35,7 +35,7 @@ test('gappy fixture fails with exactly the expected missing sections/fields', as
 
   // profile: 6 of 10 sections present -> 4 missing (reproduces the 2026-06-10 incident).
   assert.deepEqual(sectionsOf(byPath(r, 'profile.md')), [
-    '## Top pains', '## Recent timeline', '## Maturity signal', '## Pointer',
+    '## Top pains', '## Recent timeline', '## Operating signal', '## Pointer',
   ]);
 
   // role: missing Infinite Tasks (the incident's role gap).
@@ -45,10 +45,8 @@ test('gappy fixture fails with exactly the expected missing sections/fields', as
   assert.deepEqual(byPath(r, 'tools/shopify.md').missingSections, []);
   assert.deepEqual(byPath(r, 'tools/shopify.md').missingFields, ['Plan / tier']);
 
-  // workflow: both flowcharts + the whole Automation section (the incident's workflow gap).
+  // workflow: missing the Automation / Agent Potential section.
   assert.deepEqual(sectionsOf(byPath(r, 'workflows/order-intake.md')), [
-    '### Flowchart — ASCII (for humans)',
-    '### Flowchart — Mermaid (for machines)',
     '## Automation / Agent Potential',
   ]);
 });

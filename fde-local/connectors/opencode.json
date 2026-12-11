@@ -3,10 +3,10 @@
   "mcp": {
     "fde-app": {
       "type": "local",
-      "command": ["node", "/agent/repos/n8nrepo/fde-local/mcp-server/server.mjs"],
+      "command": ["node", "./fde-local/mcp-server/server.mjs"],
       "enabled": true,
       "environment": {
-        "FDE_DATA_DIR": "/agent/repos/n8nrepo/fde-local/libraries"
+        "FDE_DATA_DIR": "./fde-local/libraries"
       }
     }
   }

@@ -117,7 +117,7 @@ fde-local/
 # 1. Standard MCP stdio mode (used automatically by Cursor / Claude Code / Codex)
 node ./fde-local/mcp-server/server.mjs
 
-# 2. Streamable HTTP / REST mode (replaces https://fde.digitaloperationsinstitute.com/mcp + serves n8n)
+# 2. Streamable HTTP / REST mode (replaces https://fde.digitaloperationsinstitute.com/mcp locally)
 node ./fde-local/mcp-server/server.mjs --http --port 4174
 ```
 
@@ -133,5 +133,4 @@ ROOT="./fde-local/libraries/<company_id>" node ./fde-local/navigator/server.mjs 
 ```bash
 node --test ./fde-local/test/mcp-server.test.mjs
 node --test ./fde-local/navigator/test/lint.test.mjs
-python3 ./scripts/validate-workflows.py
 ```
