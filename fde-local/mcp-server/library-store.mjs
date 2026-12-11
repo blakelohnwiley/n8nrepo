@@ -19,6 +19,7 @@ export const CONSULT_SKILL_ROOT = path.join(FDE_ROOT, 'skills', 'consult');
 export const PROMPTS_DIR = path.join(CONSULT_SKILL_ROOT, 'prompts');
 export const TEMPLATES_DIR = path.join(CONSULT_SKILL_ROOT, 'templates');
 export const REFERENCES_DIR = path.join(CONSULT_SKILL_ROOT, 'references');
+export const DEFAULT_WORKSPACE_OWNER = 'local-owner';
 
 const CANONICAL_LIBRARY_DIRS = [
   '.ai-ops',
@@ -338,11 +339,78 @@ export class FdeLibraryStore {
     return dir;
   }
 
-  readCompanyMeta(companyDir) {
+  readRepositoryYamlOwner(companyDir) {
+    const repoYamlPath = path.join(companyDir, '.ai-ops', 'repository.yaml');
+    if (!fs.existsSync(repoYamlPath)) return null;
+    try {
+      const raw = fs.readFileSync(repoYamlPath, 'utf8');
+      const match = raw.match(/^\s*owner:\s*(.+?)\s*$/m);
+      if (!match) return null;
+      return match[1].replace(/^['"]|['"]$/g, '').trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  ensureWorkspaceOwner(companyDir, meta = null) {
+    const resolvedMeta = meta || this.readCompanyMeta(companyDir);
+    const repoYamlPath = path.join(companyDir, '.ai-ops', 'repository.yaml');
     const metaPath = path.join(companyDir, '.ai-ops', 'company.json');
+    const repoOwner = this.readRepositoryYamlOwner(companyDir);
+    let diskMetaOwner = null;
     if (fs.existsSync(metaPath)) {
       try {
-        return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        const diskMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        if (typeof diskMeta.owner === 'string' && diskMeta.owner.trim()) {
+          diskMetaOwner = diskMeta.owner.trim();
+        }
+      } catch {
+        // Ignore malformed company.json
+      }
+    }
+    const metaOwner =
+      diskMetaOwner ||
+      (typeof resolvedMeta.owner === 'string' && resolvedMeta.owner.trim()
+        ? resolvedMeta.owner.trim()
+        : null);
+
+    let owner = DEFAULT_WORKSPACE_OWNER;
+    if (repoOwner && repoOwner !== DEFAULT_WORKSPACE_OWNER) {
+      owner = repoOwner;
+    } else if (metaOwner && metaOwner !== DEFAULT_WORKSPACE_OWNER) {
+      owner = metaOwner;
+    } else if (repoOwner) {
+      owner = repoOwner;
+    } else if (metaOwner) {
+      owner = metaOwner;
+    }
+
+    if (!repoOwner && fs.existsSync(repoYamlPath)) {
+      const raw = fs.readFileSync(repoYamlPath, 'utf8');
+      const updated = raw.includes('repository:\n')
+        ? raw.replace(/repository:\n(\s*id:\s*[^\n]+\n)?/, (m) => `${m}  owner: ${owner}\n`)
+        : `${raw.trimEnd()}\n  owner: ${owner}\n`;
+      fs.writeFileSync(repoYamlPath, updated, 'utf8');
+    }
+
+    if (!diskMetaOwner || resolvedMeta.owner !== owner) {
+      resolvedMeta.owner = owner;
+      this.writeCompanyMeta(companyDir, resolvedMeta);
+    }
+
+    return owner;
+  }
+
+  readCompanyMeta(companyDir) {
+    const metaPath = path.join(companyDir, '.ai-ops', 'company.json');
+    const repoOwner = this.readRepositoryYamlOwner(companyDir);
+    if (fs.existsSync(metaPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        if (!parsed.owner) {
+          parsed.owner = repoOwner || DEFAULT_WORKSPACE_OWNER;
+        }
+        return parsed;
       } catch {
         // Fallback below
       }
@@ -351,6 +419,7 @@ export class FdeLibraryStore {
     return {
       company_id: companyId,
       name: companyId,
+      owner: repoOwner || DEFAULT_WORKSPACE_OWNER,
       role: 'client-current',
       ai_ops_version: '4.9.7',
       created_at: new Date().toISOString(),
@@ -434,10 +503,12 @@ export class FdeLibraryStore {
     const companies = entries.map((e) => {
       const dir = path.join(this.dataDir, e.name);
       const meta = this.readCompanyMeta(dir);
+      const owner = this.ensureWorkspaceOwner(dir, meta);
       const files = this.walkLibraryFiles(dir);
       return {
         company_id: meta.company_id || e.name,
         name: meta.name || e.name,
+        owner,
         ownership: meta.ownership || 'own-company',
         role: meta.role || 'client-current',
         summary: meta.summary || '',
@@ -452,7 +523,7 @@ export class FdeLibraryStore {
     return { companies };
   }
 
-  createCompany({ name, company_id, ownership = 'own-company', role = 'client-current', summary = '' }) {
+  createCompany({ name, company_id, ownership = 'own-company', owner = DEFAULT_WORKSPACE_OWNER, role = 'client-current', summary = '' }) {
     if (!name && !company_id) {
       throw new Error('create_company requires "name" (and optional "company_id").');
     }
@@ -460,6 +531,7 @@ export class FdeLibraryStore {
     const companyDir = path.join(this.dataDir, slug);
     const repoUuid = crypto.randomUUID();
     const now = new Date().toISOString();
+    const resolvedOwner = String(owner || DEFAULT_WORKSPACE_OWNER).trim() || DEFAULT_WORKSPACE_OWNER;
 
     for (const sub of CANONICAL_LIBRARY_DIRS) {
       fs.mkdirSync(path.join(companyDir, sub), { recursive: true });
@@ -472,6 +544,7 @@ export class FdeLibraryStore {
         '  type: repository',
         'repository:',
         `  id: repo:${repoUuid}`,
+        `  owner: ${resolvedOwner}`,
         `  role: ${role === 'generalized-reference' ? 'generalized-reference' : 'client-current'}`,
         '  ai_ops_version: 4.9.7',
         'related_repositories: []',
@@ -489,6 +562,7 @@ export class FdeLibraryStore {
     meta.company_id = slug;
     meta.name = name || slug;
     meta.repository_id = `repo:${repoUuid}`;
+    meta.owner = resolvedOwner;
     meta.ownership = ownership;
     meta.role = role === 'generalized-reference' ? 'generalized-reference' : 'client-current';
     meta.summary = summary;
@@ -515,6 +589,7 @@ export class FdeLibraryStore {
         company_id: slug,
         name: meta.name,
         repository_id: meta.repository_id,
+        owner: meta.owner,
         ownership: meta.ownership,
         role: meta.role,
         summary: meta.summary,
@@ -1380,7 +1455,7 @@ export class FdeLibraryStore {
     };
   }
 
-  purgeDocument({ company_id, path: relPath, reason = '' }) {
+  purgeDocument({ company_id, path: relPath, reason = '', caller = undefined, owner = undefined }) {
     const companyDir = this.getCompanyDir(company_id);
     const normPath = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
     if (!normPath || normPath.includes('..')) {
@@ -1388,6 +1463,40 @@ export class FdeLibraryStore {
     }
     if (normPath === '.ai-ops/repository.yaml') {
       throw new Error('.ai-ops/repository.yaml is server-owned and cannot be purged.');
+    }
+
+    const meta = this.readCompanyMeta(companyDir);
+    const workspaceOwner = this.ensureWorkspaceOwner(companyDir, meta);
+    const rawCaller =
+      caller !== undefined
+        ? caller
+        : owner !== undefined
+          ? owner
+          : process.env.FDE_CALLER;
+    const effectiveCaller = rawCaller === undefined ? DEFAULT_WORKSPACE_OWNER : String(rawCaller).trim();
+
+    if (!effectiveCaller || effectiveCaller !== workspaceOwner) {
+      return {
+        ok: false,
+        refused: true,
+        company_id,
+        purged_path: normPath,
+        owner: workspaceOwner,
+        caller: effectiveCaller || null,
+        error: `Purge refused: caller "${effectiveCaller || ''}" is not the workspace owner ("${workspaceOwner}").`,
+        findings: {
+          blocking: [
+            {
+              code: 'purge_owner_required',
+              path: normPath,
+              owner: workspaceOwner,
+              caller: effectiveCaller || null,
+              message: `Only the workspace owner ("${workspaceOwner}") may purge documents from company "${company_id}".`,
+            },
+          ],
+          pending: [],
+        },
+      };
     }
 
     const fullPath = path.join(companyDir, normPath);
@@ -1433,24 +1542,117 @@ export class FdeLibraryStore {
       fs.unlinkSync(fullPath);
     }
 
-    const meta = this.readCompanyMeta(companyDir);
+    const purgedAt = new Date().toISOString();
     if (meta.file_versions) delete meta.file_versions[normPath];
     if (meta.removed_files) delete meta.removed_files[normPath];
     meta.purged_files = meta.purged_files || {};
     meta.purged_files[normPath] = {
-      purged_at: new Date().toISOString(),
+      purged_at: purgedAt,
+      purged_by: effectiveCaller,
       reason: reason || null,
     };
-    meta.updated_at = new Date().toISOString();
+    meta.updated_at = purgedAt;
     this.writeCompanyMeta(companyDir, meta);
+
+    let gitHistoryRewritten = false;
+    let rewrittenCommits = 0;
+
+    if (fs.existsSync(path.join(companyDir, '.git'))) {
+      const commitsBefore = execFileSync('git', ['rev-list', '--all'], {
+        cwd: companyDir,
+        encoding: 'utf8',
+      })
+        .trim()
+        .split('\n')
+        .filter(Boolean);
+
+      execFileSync('git', ['add', '-A'], { cwd: companyDir });
+      execFileSync('git', ['commit', '-q', '--amend', '--no-edit', '--allow-empty'], { cwd: companyDir });
+
+      const treeFilterScript = [
+        'const fs = require("node:fs");',
+        'const path = require("node:path");',
+        'const target = process.env.FDE_PURGE_TARGET_PATH;',
+        'if (target && fs.existsSync(target)) { fs.rmSync(target, { force: true }); }',
+        'const vDir = path.join(".ai-ops", "versions");',
+        'if (target && fs.existsSync(vDir)) {',
+        '  for (const f of fs.readdirSync(vDir).filter((x) => x.endsWith(".json"))) {',
+        '    const p = path.join(vDir, f);',
+        '    try {',
+        '      const s = JSON.parse(fs.readFileSync(p, "utf8"));',
+        '      let mod = false;',
+        '      if (s.files && Object.prototype.hasOwnProperty.call(s.files, target)) { delete s.files[target]; mod = true; }',
+        '      if (s.file_versions && Object.prototype.hasOwnProperty.call(s.file_versions, target)) { delete s.file_versions[target]; mod = true; }',
+        '      if (Array.isArray(s.saved) && s.saved.some((x) => x.path === target)) { s.saved = s.saved.filter((x) => x.path !== target); mod = true; }',
+        '      if (Array.isArray(s.removed) && s.removed.some((x) => x.path === target)) { s.removed = s.removed.filter((x) => x.path !== target); mod = true; }',
+        '      if (mod) fs.writeFileSync(p, JSON.stringify(s, null, 2) + "\\n", "utf8");',
+        '    } catch {}',
+        '  }',
+        '}',
+        'const cPath = path.join(".ai-ops", "company.json");',
+        'if (target && fs.existsSync(cPath)) {',
+        '  try {',
+        '    const m = JSON.parse(fs.readFileSync(cPath, "utf8"));',
+        '    if (m.file_versions) delete m.file_versions[target];',
+        '    if (m.removed_files) delete m.removed_files[target];',
+        '    m.purged_files = m.purged_files || {};',
+        '    m.purged_files[target] = {',
+        '      purged_at: process.env.FDE_PURGE_AT,',
+        '      purged_by: process.env.FDE_PURGE_BY,',
+        '      reason: process.env.FDE_PURGE_REASON || null,',
+        '    };',
+        '    fs.writeFileSync(cPath, JSON.stringify(m, null, 2) + "\\n", "utf8");',
+        '  } catch {}',
+        '}',
+      ].join(' ');
+
+      execFileSync(
+        'git',
+        ['filter-branch', '--force', '--tree-filter', `node -e '${treeFilterScript}'`, '--', '--all'],
+        {
+          cwd: companyDir,
+          stdio: 'ignore',
+          env: {
+            ...process.env,
+            FILTER_BRANCH_SQUELCH_WARNING: '1',
+            FDE_PURGE_TARGET_PATH: normPath,
+            FDE_PURGE_AT: purgedAt,
+            FDE_PURGE_BY: effectiveCaller,
+            FDE_PURGE_REASON: reason || '',
+          },
+        },
+      );
+
+      fs.rmSync(path.join(companyDir, '.git', 'refs', 'original'), { recursive: true, force: true });
+      fs.rmSync(path.join(companyDir, '.git', 'logs'), { recursive: true, force: true });
+      execFileSync('git', ['reflog', 'expire', '--expire=now', '--all'], { cwd: companyDir, stdio: 'ignore' });
+      execFileSync('git', ['gc', '--prune=now', '--quiet'], { cwd: companyDir, stdio: 'ignore' });
+
+      const commitsAfter = execFileSync('git', ['rev-list', '--all'], {
+        cwd: companyDir,
+        encoding: 'utf8',
+      })
+        .trim()
+        .split('\n')
+        .filter(Boolean);
+
+      rewrittenCommits = commitsAfter.filter((sha) => !commitsBefore.includes(sha)).length;
+      gitHistoryRewritten = true;
+    }
 
     return {
       ok: true,
       company_id,
       purged_path: normPath,
+      owner: workspaceOwner,
+      caller: effectiveCaller,
       existed_in_working_tree: existedInWorkingTree,
       snapshots_scrubbed: snapshotsScrubbed,
-      git_history_rewritten: false,
+      git_history_rewritten: gitHistoryRewritten,
+      rewritten_commits: rewrittenCommits,
+      force_push_required: gitHistoryRewritten,
+      warning:
+        'WARNING: Git history was rewritten to remove the purged document from all commits. Commit hashes have changed and a force-push (git push --force) is required if this repository has a remote.',
     };
   }
 
