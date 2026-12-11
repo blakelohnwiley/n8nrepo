@@ -1,0 +1,38 @@
+{
+  "description": "FDE App Local Hooks: Prompt-injection source-material guard, post-save template/citation linter, and session intake/follow-up check.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT:-./fde-local}/hooks/session-intake-check.mjs\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT:-./fde-local}/hooks/prompt-injection-guard.mjs\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__fde_app__save_documents|save_documents",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT:-./fde-local}/hooks/post-save-lint.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}

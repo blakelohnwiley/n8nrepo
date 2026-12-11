@@ -1,0 +1,19 @@
+{
+  "name": "fde-local-mcp-server",
+  "version": "4.9.7",
+  "description": "Standalone locally-running MCP server extracted from the FDE App plugin/connector (4.9.7 + 3.3.0 Navigator + 1.0.0 DOI Method). Zero external dependencies.",
+  "type": "module",
+  "main": "./server.mjs",
+  "bin": {
+    "fde-mcp-server": "./server.mjs"
+  },
+  "scripts": {
+    "start": "node ./server.mjs",
+    "start:http": "node ./server.mjs --http --port 4174",
+    "test": "node --test ../test/mcp-server.test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}
