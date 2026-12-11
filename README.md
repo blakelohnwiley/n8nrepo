@@ -74,7 +74,7 @@ This is a **100% standalone local package** — with **zero cloud login**, **zer
 
 ---
 
-## 3. All 18 Local `fde-app` MCP Tools
+## 3. All 22 Local `fde-app` MCP Tools
 
 | # | Tool Name | Purpose |
 |---|---|---|
@@ -84,18 +84,22 @@ This is a **100% standalone local package** — with **zero cloud login**, **zer
 | 4 | `get_engagement_state` | Returns document inventory, stub counts, sources waiting for intake, open questions, pain ranking, maturity signal, due follow-ups, pending findings, and `what_is_next`. |
 | 5 | `get_context` | Returns the 1-hop graph neighborhood (Markdown links, backlinks, YAML relationships, canonical records) around target documents. |
 | 6 | `list_documents` | Lists documents in a company library (with `prefix` and `type` filters). |
-| 7 | `read_document` | Reads a document with support for historical `version`, `offset`/`length` pagination, and `line_numbers: true` for `#L120-L124` citations. |
-| 8 | `search_documents` | Keyword/regex search returning paths, line numbers, nearest heading anchors, and snippets. |
-| 9 | `save_documents` | Atomic batch save & lifecycle `moves` with `base_version` concurrency check, automatic cross-library link rewriting, deterministic template/YAML/citation/quote validation, version snapshot, and Git commit. |
-| 10 | `list_versions` | Lists immutable batch history (`batch-0001`, ...) for a company library or file. |
-| 11 | `start_document_uploads` | Ingests up to 50 local files (transcripts, SOPs, exports) into the library and marks them as waiting for Evidence Intake. |
-| 12 | `list_follow_ups` | Lists follow-ups (`proof-check`, `baseline-refresh`, `eval-plan-revisit`, `rollout-step`, `follow-up-interview`), flagging overdue/due-soon items. |
-| 13 | `save_follow_ups` | Creates, updates, or closes follow-ups (`completed` or `skipped` — never deleted). |
-| 14 | `lint_library` | Runs full template-completeness, YAML schema, citation, and `open-questions.md` hygiene checks across a company library. |
-| 15 | `list_specialists` | Lists all 29 specialist agents/prompts with their templates, references, and write boundaries. |
-| 16 | `get_specialist_prompt` | Renders a complete subagent dispatch prompt packet with interpolated variables and canonical templates. |
-| 17 | `run_doi_math` | Runs deterministic calculations for `maturity` (30 questions + Hard Cap Gates), `friction` (Task Friction + Role Friction Tax %), and `ice` (Impact × Confidence × Ease). |
-| 18 | `export_library` | Exports a company library with full Git history and Navigator launch command. |
+| 7 | `read_document` | Reads a document with support for historical `version` (including earlier versions of a removed document), `offset`/`length` pagination, and `line_numbers: true` for `#L120-L124` citations. |
+| 8 | `read_documents` | Batch-reads up to 50 documents in a single call with per-document `version`, `offset`/`length`, and `line_numbers` options. |
+| 9 | `search_documents` | Keyword/regex search returning paths, line numbers, nearest heading anchors, and snippets. |
+| 10 | `save_documents` | Atomic batch save & lifecycle `moves` with `base_version` concurrency check, automatic cross-library link rewriting, deterministic template/YAML/citation/quote validation, version snapshot, and Git commit. |
+| 11 | `patch_document` | Applies targeted single or multi-string replacements to a document with `base_version` concurrency, ambiguity checks, full validation, version snapshot, and Git commit. |
+| 12 | `remove_documents` | Removes documents from the active working tree while preserving earlier version snapshots (readable via `read_document(version)`) and reporting newly broken incoming links. |
+| 13 | `purge_document` | Scrubs a document from the active working tree and all `.ai-ops/versions` snapshots so historical versions cannot be read via `read_document`, without rewriting Git commit history. |
+| 14 | `list_versions` | Lists immutable batch history (`batch-0001`, ...) for a company library or file. |
+| 15 | `start_document_uploads` | Ingests up to 50 local files (transcripts, SOPs, exports) into the library and marks them as waiting for Evidence Intake. |
+| 16 | `list_follow_ups` | Lists follow-ups (`proof-check`, `baseline-refresh`, `eval-plan-revisit`, `rollout-step`, `follow-up-interview`), flagging overdue/due-soon items. |
+| 17 | `save_follow_ups` | Creates, updates, or closes follow-ups (`completed` or `skipped` — never deleted). |
+| 18 | `lint_library` | Runs full template-completeness, YAML schema, citation, and `open-questions.md` hygiene checks across a company library. |
+| 19 | `list_specialists` | Lists all 29 specialist agents/prompts with their templates, references, and write boundaries. |
+| 20 | `get_specialist_prompt` | Renders a complete subagent dispatch prompt packet with interpolated variables and canonical templates. |
+| 21 | `run_doi_math` | Runs deterministic calculations for `maturity` (30 questions + Hard Cap Gates), `friction` (Task Friction + Role Friction Tax %), and `ice` (Impact × Confidence × Ease). |
+| 22 | `export_library` | Exports a company library with full Git history and Navigator launch command. |
 
 ---
 

@@ -470,3 +470,378 @@ project:
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+function createSeededCompany() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fde-doc-tools-'));
+  const mcp = new FdeMcpServer({ dataDir: tmpDir });
+  mcp.callTool('create_company', {
+    name: 'Northstar Logistics',
+    company_id: 'northstar',
+    ownership: 'client-company',
+  });
+
+  const roleDispatchV1 = `---
+ai_ops:
+  id: role:dispatcher
+  type: role
+role:
+  reports_to: null
+  tools:
+    - tool:tms
+  workflows: []
+  records: []
+---
+
+# Dispatcher
+
+**Status:** _Stub_
+
+Handles daily route assignments and carrier check-ins.
+`;
+
+  const toolTmsV1 = `---
+ai_ops:
+  id: tool:tms
+  type: tool
+tool:
+  records: []
+  integrations: []
+---
+
+# Carrier TMS
+
+**Status:** _Stub_
+
+Used by [dispatcher.md](../roles/dispatcher.md) for load tracking.
+`;
+
+  mcp.callTool('save_documents', {
+    company_id: 'northstar',
+    summary: 'Seed dispatcher role and TMS tool',
+    documents: [
+      { path: 'roles/dispatcher.md', content: roleDispatchV1 },
+      { path: 'tools/tms.md', content: toolTmsV1 },
+    ],
+  });
+
+  return { tmpDir, mcp };
+}
+
+test('read_documents batch-reads multiple documents with per-item options and reports missing paths inline', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  try {
+    const res = mcp.callTool('read_documents', {
+      company_id: 'northstar',
+      paths: ['roles/dispatcher.md'],
+      documents: [
+        { path: 'tools/tms.md', line_numbers: true },
+        { path: 'roles/nonexistent.md' },
+      ],
+    });
+
+    assert.equal(res.company_id, 'northstar');
+    assert.equal(res.count, 3);
+    assert.equal(res.documents[0].ok, true);
+    assert.equal(res.documents[0].path, 'roles/dispatcher.md');
+    assert.equal(res.documents[0].version, 'v1');
+    assert.match(res.documents[0].content, /Handles daily route assignments/);
+
+    assert.equal(res.documents[1].ok, true);
+    assert.equal(res.documents[1].path, 'tools/tms.md');
+    assert.match(res.documents[1].content, /^1\| ---/m);
+
+    assert.equal(res.documents[2].ok, false);
+    assert.equal(res.documents[2].path, 'roles/nonexistent.md');
+    assert.match(res.documents[2].error, /does not exist/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('patch_document applies single and multi-patch edits, increments version, and commits a new batch', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  try {
+    const singlePatch = mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      base_version: 'v1',
+      old_string: 'Handles daily route assignments and carrier check-ins.',
+      new_string: 'Handles daily route assignments, carrier check-ins, and detention escalations.',
+      summary: 'Expand dispatcher scope',
+    });
+
+    assert.equal(singlePatch.ok, true);
+    assert.equal(singlePatch.replacements, 1);
+    assert.equal(singlePatch.saved[0].version, 'v2');
+
+    const multiPatch = mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      base_version: 'v2',
+      patches: [
+        { old_string: '# Dispatcher', new_string: '# Lead Dispatcher' },
+        { old_string: 'detention escalations.', new_string: 'detention approvals.' },
+      ],
+      summary: 'Promote title and refine wording',
+    });
+
+    assert.equal(multiPatch.ok, true);
+    assert.equal(multiPatch.replacements, 2);
+    assert.equal(multiPatch.saved[0].version, 'v3');
+
+    const readBack = mcp.callTool('read_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+    });
+    assert.equal(readBack.version, 'v3');
+    assert.match(readBack.content, /# Lead Dispatcher/);
+    assert.match(readBack.content, /detention approvals\./);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('patch_document refuses missing targets and ambiguous multi-matches unless replace_all is true', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  try {
+    const missingRes = mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      old_string: 'string-that-is-not-present',
+      new_string: 'replacement',
+    });
+    assert.equal(missingRes.ok, false);
+    assert.equal(missingRes.refused, true);
+    assert.equal(missingRes.findings.blocking[0].code, 'patch_target_not_found');
+
+    // Introduce repeated token "carrier" and verify ambiguous match refusal vs replace_all
+    mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      old_string: 'Handles daily route assignments and carrier check-ins.',
+      new_string: 'Handles carrier route assignments and carrier check-ins.',
+    });
+
+    const ambiguousRes = mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      old_string: 'carrier',
+      new_string: 'freight carrier',
+    });
+    assert.equal(ambiguousRes.ok, false);
+    assert.equal(ambiguousRes.refused, true);
+    assert.equal(ambiguousRes.findings.blocking[0].code, 'patch_ambiguous_match');
+    assert.equal(ambiguousRes.findings.blocking[0].occurrences, 2);
+
+    const replaceAllRes = mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      old_string: 'carrier',
+      new_string: 'freight carrier',
+      replace_all: true,
+    });
+    assert.equal(replaceAllRes.ok, true);
+    assert.equal(replaceAllRes.replacements, 2);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('patch_document enforces base_version concurrency and protects .ai-ops/repository.yaml', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  try {
+    const staleRes = mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      base_version: 'v99',
+      old_string: '# Dispatcher',
+      new_string: '# Stale Edit',
+    });
+    assert.equal(staleRes.ok, false);
+    assert.equal(staleRes.refused, true);
+    assert.equal(staleRes.findings.blocking[0].code, 'base_version_conflict');
+
+    const protectedRes = mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: '.ai-ops/repository.yaml',
+      old_string: 'client-current',
+      new_string: 'generalized-reference',
+    });
+    assert.equal(protectedRes.ok, false);
+    assert.equal(protectedRes.refused, true);
+    assert.equal(protectedRes.findings.blocking[0].code, 'repository_yaml_protected');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('remove_documents removes files from the working tree and reports newly broken incoming links', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  try {
+    const remRes = mcp.callTool('remove_documents', {
+      company_id: 'northstar',
+      paths: ['roles/dispatcher.md'],
+      summary: 'Retire legacy dispatcher role stub',
+    });
+
+    assert.equal(remRes.ok, true);
+    assert.equal(remRes.removed.length, 1);
+    assert.equal(remRes.removed[0].path, 'roles/dispatcher.md');
+    assert.equal(remRes.removed[0].previous_version, 'v1');
+    assert.ok(
+      remRes.findings.pending.some(
+        (f) => f.code === 'unresolved_link_target' && f.path === 'tools/tms.md' && f.target === 'roles/dispatcher.md',
+      ),
+    );
+
+    const docsAfter = mcp.callTool('list_documents', { company_id: 'northstar' });
+    assert.ok(!docsAfter.documents.some((d) => d.path === 'roles/dispatcher.md'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('remove_documents enforces base_version concurrency, refuses missing files, and protects repository.yaml', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  try {
+    const staleRem = mcp.callTool('remove_documents', {
+      company_id: 'northstar',
+      documents: [{ path: 'roles/dispatcher.md', base_version: 'v99' }],
+    });
+    assert.equal(staleRem.ok, false);
+    assert.equal(staleRem.refused, true);
+    assert.equal(staleRem.findings.blocking[0].code, 'base_version_conflict');
+
+    const missingRem = mcp.callTool('remove_documents', {
+      company_id: 'northstar',
+      paths: ['roles/ghost.md'],
+    });
+    assert.equal(missingRem.ok, false);
+    assert.equal(missingRem.refused, true);
+    assert.equal(missingRem.findings.blocking[0].code, 'remove_target_missing');
+
+    const protectedRem = mcp.callTool('remove_documents', {
+      company_id: 'northstar',
+      paths: ['.ai-ops/repository.yaml'],
+    });
+    assert.equal(protectedRem.ok, false);
+    assert.equal(protectedRem.refused, true);
+    assert.equal(protectedRem.findings.blocking[0].code, 'repository_yaml_protected');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('read_document can read earlier versions of a removed document while unversioned reads fail', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  try {
+    mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      old_string: 'Handles daily route assignments and carrier check-ins.',
+      new_string: 'Version 2 dispatcher text before removal.',
+    });
+
+    const remRes = mcp.callTool('remove_documents', {
+      company_id: 'northstar',
+      paths: ['roles/dispatcher.md'],
+    });
+    assert.equal(remRes.ok, true);
+
+    // Unversioned read of a removed document fails
+    assert.throws(() => {
+      mcp.callTool('read_document', {
+        company_id: 'northstar',
+        path: 'roles/dispatcher.md',
+      });
+    }, /does not exist/);
+
+    // Reading earlier versions (v1, v2, and batch-0001) of the removed document succeeds
+    const readV1 = mcp.callTool('read_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      version: 'v1',
+    });
+    assert.equal(readV1.version, 'v1');
+    assert.match(readV1.content, /Handles daily route assignments and carrier check-ins\./);
+
+    const readV2 = mcp.callTool('read_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      version: 'v2',
+    });
+    assert.equal(readV2.version, 'v2');
+    assert.match(readV2.content, /Version 2 dispatcher text before removal\./);
+
+    const readBatch1 = mcp.callTool('read_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      version: 'batch-0001',
+    });
+    assert.equal(readBatch1.version, 'v1');
+    assert.equal(readBatch1.batch_id, 'batch-0001');
+
+    const history = mcp.callTool('list_versions', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+    });
+    assert.equal(history.count, 3);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('purge_document scrubs version snapshots so historical reads fail and does not rewrite Git history', () => {
+  const { tmpDir, mcp } = createSeededCompany();
+  const companyDir = path.join(tmpDir, 'northstar');
+  try {
+    mcp.callTool('patch_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      old_string: 'Handles daily route assignments and carrier check-ins.',
+      new_string: 'Updated sensitive notes in v2.',
+    });
+
+    const commitsBefore = execFileSync('git', ['log', '--format=%H'], { cwd: companyDir, encoding: 'utf8' })
+      .trim()
+      .split('\n');
+    assert.ok(commitsBefore.length >= 2);
+
+    const purgeRes = mcp.callTool('purge_document', {
+      company_id: 'northstar',
+      path: 'roles/dispatcher.md',
+      reason: 'Remove confidential role note from snapshots',
+    });
+
+    assert.equal(purgeRes.ok, true);
+    assert.equal(purgeRes.purged_path, 'roles/dispatcher.md');
+    assert.equal(purgeRes.existed_in_working_tree, true);
+    assert.equal(purgeRes.snapshots_scrubbed, 2);
+    assert.equal(purgeRes.git_history_rewritten, false);
+
+    // Git history is not rewritten — all prior commit SHAs remain identical
+    const commitsAfter = execFileSync('git', ['log', '--format=%H'], { cwd: companyDir, encoding: 'utf8' })
+      .trim()
+      .split('\n');
+    assert.deepEqual(commitsAfter, commitsBefore);
+
+    // Both unversioned and versioned reads fail after purge
+    assert.throws(() => {
+      mcp.callTool('read_document', {
+        company_id: 'northstar',
+        path: 'roles/dispatcher.md',
+      });
+    }, /has been purged/);
+
+    assert.throws(() => {
+      mcp.callTool('read_document', {
+        company_id: 'northstar',
+        path: 'roles/dispatcher.md',
+        version: 'v1',
+      });
+    }, /has been purged/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
